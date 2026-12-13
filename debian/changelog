@@ -3,6 +3,8 @@ vdr-plugin-suiteosd (0.9.65~dev) unstable; urgency=medium
   * Retain existing personal music history covers on transient HTTP refresh
     failures within the current scope; retry once after fresh visible covers.
     Denial, definitive misses and scope changes retain their existing handling.
+  * Recheck the incremental Makefile build before staging the plugin, even
+    when debhelper reuses an existing build stamp.
 
  -- VDR-Suite contributors <noreply@github.com>  Sun, 13 Dec 2026 15:29:00 +0100
 
