@@ -1,3 +1,11 @@
+vdr-plugin-suiteosd (0.9.66~dev) unstable; urgency=medium
+
+  * Avoid competing native per-recording searches while the canonical New
+    rail is pending; keep cached cards and the settled offline fallback.
+  * Request fast dispatch for the existing native Home card worker.
+
+ -- VDR-Suite contributors <noreply@github.com>  Sun, 13 Dec 2026 15:45:00 +0100
+
 vdr-plugin-suiteosd (0.9.65~dev) unstable; urgency=medium
 
   * Retain existing personal music history covers on transient HTTP refresh

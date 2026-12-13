@@ -101,6 +101,10 @@ int main()
     privateImages.put("scope-b",{"asset",{{3,4}},now+std::chrono::seconds(1)},now);
     assert(privateImages.get("scope-a",now).asset.empty()&&privateImages.pixelBytes()==8);
     static_assert(kHomePosterWorkers==4);
+    assert(!AllowNativeFallbackCardRead(false,false)); // not requested yet
+    assert(!AllowNativeFallbackCardRead(true,true)); // authoritative rail in flight
+    assert(!AllowNativeFallbackCardRead(false,true)); // invalidated in flight
+    assert(AllowNativeFallbackCardRead(true,false)); // settled failure: native fallback
     std::vector<int> focusedOrder;
     auto visit=[&](int i){focusedOrder.push_back(i);};
     HomeFocusedFirst(3,3,5,visit);

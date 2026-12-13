@@ -76,7 +76,7 @@
 #include <string>
 #include <vector>
 
-static const char *VERSION = "0.9.65-dev";
+static const char *VERSION = "0.9.66-dev";
 static const char *DESCRIPTION = trNOOP("VDR Suite TV OSD");
 
 namespace suiteosd { void RegisterSuiteSkin(); }
@@ -3852,11 +3852,11 @@ private:
         if(items.empty())print(homeLeft(),y+94,"Keine EPG-Daten verfügbar",fontBody,kMuted);
     }
 
-    const RecordingMeta &metaFor(const Recording &item)
+    const RecordingMeta &metaFor(const Recording &item,bool allowRead=true)
     {
         auto cached=recordingMeta.find(item.fileName);
         if(cached!=recordingMeta.end())return cached->second;
-        if(!cardJob.valid()){
+        if(allowRead&&!cardJob.valid()){
             suiteosd::CoreSearchRecording row;
             if(auto it=detailRows.find(item.fileName);it!=detailRows.end())row=it->second;
             const std::string origin=gCoreUrl,profile=deviceProfilePath();
@@ -4122,7 +4122,7 @@ private:
     {
         return metaFor(rec).artwork;
     }
-    void drawRecordings(int y)
+    void drawRecordings(int y,bool allowRead)
     {
         cinematicHeading(y,"Neu aufgenommen");
         if(traceRailDrawing)traceRailDrawing->state=data.recordings.empty()?(nativeHome.snapshot()?2:0):1;
@@ -4130,7 +4130,7 @@ private:
         for(int col=0;col<HL::visibleColumns(nav.ExpandedSidebar()) && first+col<int(data.recordings.size());++col){
             const auto &item=data.recordings[first+col];
             const int x=homeCardX(col),top=y+HL::titleHeight;
-            const auto &poster=recordingPoster(item,HL::posterW,HL::posterH);
+            const auto &poster=metaFor(item,allowRead).artwork;
             portraitCard(x,top,!nav.sideFocused&&nav.section==suiteosd::Navigation::kNew&&
                          nav.card[suiteosd::Navigation::kNew]==first+col,&poster);
             portraitTitle(x,top,homeRecordingTitle(item,item.baseName),{},homeRecordingEpisode(item));
@@ -8425,7 +8425,9 @@ private:
         if(section==2){drawPrograms(2,y,"Was läuft als nächstes",data.next);return;}
         auto it=homeRails.find(section);
         if(section==suiteosd::Navigation::kNew&&(it==homeRails.end()||!it->second.status.ok)){
-            drawRecordings(y);
+            const bool allowRead=it!=homeRails.end()&&suiteosd::AllowNativeFallbackCardRead(
+                it->second.attempted,it->second.loading);
+            drawRecordings(y,allowRead);
             if(it!=homeRails.end()&&it->second.status.http>=500)
                 printFit(homeLeft()+520,y+4,suiteosd::HomeReadStatusText(it->second.status),fontCinemaMeta,kMuted,700);
             return;
@@ -9076,7 +9078,7 @@ public:
         if(!osd)return false;
         const bool dashboard=!searchActive&&!photosActive&&!settingsActive&&!recordingsActive&&!timelineActive&&!recordingDetails&&!homeProgrammeDetails;
         const bool recordingDetail=recordingDetails||browserDetails||(searchActive&&searchNav.page==suiteosd::SearchPage::Recording);
-        const bool pending=(timelineActive&&!timelineDetails&&!timelineGroupPicker&&timelineRefreshJob.valid())||detailGalleryJob.valid()||hierarchyEditJob.valid()||metadataEditJob.valid()||genreEditJob.valid()||(dashboard&&(nativeHome.visibleWorkPending()||homeReadJob.valid()||homeSeriesJob.valid()||seriesRepairJob.valid()||historyPlayJob.valid()||!homePosterJobs.empty()||(initialPreviewPending&&gLivePreviewEnabled&&homeHeroVisible())))||
+        const bool pending=(timelineActive&&!timelineDetails&&!timelineGroupPicker&&timelineRefreshJob.valid())||detailGalleryJob.valid()||hierarchyEditJob.valid()||metadataEditJob.valid()||genreEditJob.valid()||(dashboard&&(cardJob.valid()||nativeHome.visibleWorkPending()||homeReadJob.valid()||homeSeriesJob.valid()||seriesRepairJob.valid()||historyPlayJob.valid()||!homePosterJobs.empty()||(initialPreviewPending&&gLivePreviewEnabled&&homeHeroVisible())))||
             ((dashboard||searchActive)&&searchJob.valid())||
             (searchActive&&(searchPublicArtJob.valid()||searchPublicPortraitJob.valid()||searchThumbJob.valid()))||
             (recordingDetail&&(detailJob.valid()||detailArtworkJob.valid()||portraitJob.valid()))||

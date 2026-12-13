@@ -12,6 +12,9 @@
 namespace suiteosd {
 // Small bounded concurrent working set; not a server-side request gate.
 inline constexpr std::size_t kHomePosterWorkers=4;
+// While the authoritative New rail is pending, show cached native cards
+// without starting a second, per-recording canonical search.
+inline constexpr bool AllowNativeFallbackCardRead(bool attempted,bool loading){return attempted&&!loading;}
 // Native fallback remains visible while a changed snapshot retries it.
 inline constexpr bool HomeFallbackNeedsRefresh(bool tracked,bool attempted){return tracked&&!attempted;}
 // Never replace valid channel pixels with an empty result.
