@@ -4,6 +4,12 @@
 #include <cstdint>
 namespace suiteosd {
 struct PreviewRect { int x,y,w,h; };
+// Restoring a different device (or ending preview) is necessary. A valid
+// replacement rectangle on the current device must not pass through fullscreen.
+template<class Device>
+constexpr bool RestoreBeforePreview(const Device *previous,const Device *next) {
+    return previous&&previous!=next;
+}
 // The Suite dashboard is a full-screen OSD owner, not a normal VDR
 // menu inset. Never change VDR's global menu geometry to achieve this.
 constexpr PreviewRect FullscreenOsdRect(int outputW,int outputH,PreviewRect configured) {

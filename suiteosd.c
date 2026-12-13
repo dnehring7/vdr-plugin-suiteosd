@@ -76,7 +76,7 @@
 #include <string>
 #include <vector>
 
-static const char *VERSION = "0.9.66-dev";
+static const char *VERSION = "0.9.67-dev";
 static const char *DESCRIPTION = trNOOP("VDR Suite TV OSD");
 
 namespace suiteosd { void RegisterSuiteSkin(); }
@@ -4030,11 +4030,12 @@ private:
         if (scaledDevice && scaledDevice==device && scaledForHome==home &&
             (!home||scaledHomeSidebar==nav.SidebarState())&&
             !(device->Replaying()&&!device->Transferring())) return;
-        restoreLivePreview();
         // Live DVB transfer mode has an attached player too. Only exclude
         // real recording replay, not the transfer player used for live TV.
-        if (!device || (device->Replaying() && !device->Transferring()))
+        if (!device || (device->Replaying() && !device->Transferring())) {
+            restoreLivePreview();
             return;
+        }
         const int left = osdOriginX;
         const int top = osdOriginY;
         // Reuse the exact rectangle verified by the user in recordings.
@@ -4044,14 +4045,20 @@ private:
         const int x=left+X(home?HL::videoX(nav.ExpandedSidebar(),nav.IconSidebar()):1197), y=top+Y(home?HL::videoY:151);
         const int w=X(home?HL::videoW:338), h=Y(home?HL::videoH:190);
         const auto aligned=suiteosd::AlignPreviewRect(x,y,w,h);
-        if(aligned.w<2||aligned.h<2)return;
+        if(aligned.w<2||aligned.h<2){restoreLivePreview();return;}
         const cRect requested(aligned.x,aligned.y,aligned.w,aligned.h);
         const cRect available = device->CanScaleVideo(requested);
         if (available.IsEmpty() ||
             available.X() < requested.X() || available.Y() < requested.Y() ||
             available.X() + available.Width() > requested.X() + requested.Width() ||
-            available.Y() + available.Height() > requested.Y() + requested.Height())
+            available.Y() + available.Height() > requested.Y() + requested.Height()){
+            restoreLivePreview();
             return; // never cover surrounding controls with the video plane
+        }
+        // A valid new slot on the same device replaces the old rectangle
+        // directly. Do not request fullscreen between two preview rectangles:
+        // the output provider may rebuild its video graph / display resources.
+        if(suiteosd::RestoreBeforePreview(scaledDevice,device))restoreLivePreview();
         scaledDevice = device;
         scaledForHome = home;
         scaledHomeSidebar=home?nav.SidebarState():0;

@@ -218,6 +218,12 @@ int main()
     assert(posterRails.card[1]==7 && posterRails.firstCard[1]==1);
     static_assert(HomeLayout::videoY+HomeLayout::videoH<=HomeLayout::liveY+HomeLayout::liveH-32);
     static_assert(HomeLayout::videoW*9==HomeLayout::videoH*16);
+    // Sidebar slot moves on one device must not restore fullscreen first.
+    int firstDevice=0,secondDevice=0;
+    assert(!RestoreBeforePreview<int>(nullptr,&firstDevice));
+    assert(!RestoreBeforePreview(&firstDevice,&firstDevice));
+    assert(RestoreBeforePreview(&firstDevice,&secondDevice));
+    assert(RestoreBeforePreview<int>(&firstDevice,nullptr));
     // An odd OSD origin must not cause the output provider's chroma
     // alignment to reject the whole live preview.
     for(int x:{1209,1210})for(int y:{99,100})for(int w:{319,320})for(int h:{179,180}){
