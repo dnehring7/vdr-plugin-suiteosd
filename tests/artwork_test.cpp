@@ -151,6 +151,10 @@ int main()
     assert(!suiteosd::RetryNativeMusicPoster(false,"MP3-Titel ohne Cover",0));
     assert(!suiteosd::RetryNativeMusicPoster(false,"MP3-Cover konnte nicht dekodiert werden",0));
     assert(!suiteosd::RetryNativeMusicPoster(true,"Musikbibliothek beschäftigt",0));
+    static_assert(suiteosd::AnimateHomeRowsForKey(false,false));
+    static_assert(!suiteosd::AnimateHomeRowsForKey(true,false));
+    static_assert(!suiteosd::AnimateHomeRowsForKey(false,true));
+    static_assert(!suiteosd::AnimateHomeRowsForKey(true,true));
     static_assert(suiteosd::AllowHomePosterLookahead(false,0));
     static_assert(!suiteosd::AllowHomePosterLookahead(true,0));
     static_assert(!suiteosd::AllowHomePosterLookahead(false,1));

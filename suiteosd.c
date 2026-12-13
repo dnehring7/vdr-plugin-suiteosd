@@ -76,7 +76,7 @@
 #include <string>
 #include <vector>
 
-static const char *VERSION = "0.9.63-dev";
+static const char *VERSION = "0.9.64-dev";
 static const char *DESCRIPTION = trNOOP("VDR Suite TV OSD");
 
 namespace suiteosd { void RegisterSuiteSkin(); }
@@ -7984,7 +7984,6 @@ private:
         TraceChoice candidateTrace,staleTrace,retryTrace,metadataTrace;
         bool visibleRailPending=false;
         auto scan=[&](const HomeRail &rail,int first,int selected,int section,bool visible=true,bool history=false){
-            if(visible&&(!rail.attempted||rail.loading||rail.stale))visibleRailPending=true;
             if(!rail.status.ok||candidate)return;
             const int count=std::max(0,std::min(HL::visibleColumns(nav.ExpandedSidebar()),int(rail.page.cards.size())-first));
             suiteosd::HomeFocusedFirst(first,count,selected,[&](int i){
@@ -8033,6 +8032,7 @@ private:
                 const auto it=homeRails.find(root);
                 if(it==homeRails.end()||!it->second.attempted||it->second.loading||it->second.stale)return;
             }
+            visibleRailPending=!collection.rail.attempted||collection.rail.loading||collection.rail.stale;
             scan(collection.rail,collection.first,collection.selected,root,true,suiteosd::IsPersonalHistory(collection.kind));
         }else {
             const int first=nav.firstVisibleSection;
@@ -8042,10 +8042,9 @@ private:
                 // Music/Photos/genre readiness must not block other images.
                 using N=suiteosd::Navigation;
                 const bool recording=section>=3&&section<N::kMusicAlbums&&section!=N::kGenres&&section!=N::kFolders;
-                if(recording){
-                    if(it==homeRails.end())visibleRailPending=true;
-                    else scan(it->second,nav.firstCard[section],nav.card[section],section,true,suiteosd::IsPersonalHistory(homeRailKind(section)));
-                }
+                if(recording&&(it==homeRails.end()||!it->second.attempted||it->second.loading||it->second.stale))
+                    visibleRailPending=true;
+                if(it!=homeRails.end())scan(it->second,nav.firstCard[section],nav.card[section],section,true,suiteosd::IsPersonalHistory(homeRailKind(section)));
             });
         }
         // Complete visible image work before optional title enrichment and
@@ -8205,8 +8204,10 @@ private:
                     // Retain already valid pixels. Remember the bounded
                     // retry outcome instead of marking a transient miss as
                     // an implicitly successful cover for this revision.
-                    old->second.artStatus=result.artStatus;
-                    old->second.retries=result.retries;
+                    if(!old->second.poster.valid()){
+                        old->second.artStatus=result.artStatus;
+                        old->second.retries=result.retries;
+                    }
                     return {};
                 }
                 forgetComposite(old->second.poster);
@@ -9204,15 +9205,21 @@ public:
         }
         suiteosd::SlowScope slow("KEY",base==kNone?"suite_idle":"suite_key");
         const bool dpad=base==kUp||base==kDown||base==kLeft||base==kRight;
+        // An interrupted vertical Home strip is obsolete. Remove it without
+        // painting its destination; the same key draws the latest viewport.
+        // Leave the horizontal Live-TV hero/ZapCache path untouched.
+        const bool interruptedRows=homeAnimation.strip&&homeAnimation.vertical&&
+            !nav.sideFocused&&(base==kUp||base==kDown)&&!(key&k_Release);
         if(base!=kNone){
             if(!(key&k_Release))heroZap.Cancel();
             suiteosd::homeTrace("key_enter");
             if(dpad)suiteosd::homeTrace("dpad_enter");
             keyPending=false;
-            if(homeAnimation.strip)finishHomeAnimation();
+            if(interruptedRows)destroyHomeAnimation();
+            else if(homeAnimation.strip)finishHomeAnimation();
         }
-        // Include the time spent settling an interrupted animation, not just
-        // the work after it. Its old frame does not count as this key's flush.
+        // Include necessary animation cleanup in key latency. A superseded
+        // vertical destination is not separately composed or flushed.
         keyPending=dpad;
         if(keyPending)keyAt=keyReceived;
         if(base==kNone&&osd){
@@ -9406,7 +9413,7 @@ public:
         if(osd&&channelScheduleActive()&&!timelineDetails&&std::any_of(localKeys.begin(),localKeys.end(),[&](const auto &k){
             return std::find(channelScheduleArtworkKeys.begin(),channelScheduleArtworkKeys.end(),k)!=channelScheduleArtworkKeys.end();
         }))draw();
-        if(homeDashboard){
+        if(homeDashboard&&!interruptedRows){
             const bool any=homeChanged||cardChanged||graphicsChanged||!localKeys.empty()||!posterChanged.empty();
             if(cardChanged||graphicsChanged||(!homeCollections.empty()&&any)||profileChanged)draw();
             else {
@@ -9636,7 +9643,10 @@ public:
         scheduleVisibleHomePoster();
         const bool changed=previous.section!=nav.section||previous.SidebarState()!=nav.SidebarState()||
             previous.sideIndex!=nav.sideIndex||previous.card!=nav.card||previous.firstCard!=nav.firstCard;
-        if(direction==suiteosd::Direction::Select||hadNotice){draw();return osContinue;}
+        // The base pixmap under a cancelled strip belongs to an older
+        // viewport. Render the new destination once, including all worker
+        // completions consumed above, even if the key reached a boundary.
+        if(direction==suiteosd::Direction::Select||hadNotice||interruptedRows){draw();return osContinue;}
         if(!changed&&!railLoaded)return osContinue;
         if(osd&&previous.sideFocused&&nav.sideFocused&&previous.SidebarState()==nav.SidebarState()&&
            previous.sideIndex!=nav.sideIndex&&!railLoaded){
@@ -9650,6 +9660,7 @@ public:
         const int first=nav.firstVisibleSection;
         if(osd&&!previous.sideFocused&&!nav.sideFocused&&first!=previous.firstVisibleSection&&
             (direction==suiteosd::Direction::Up||direction==suiteosd::Direction::Down)&&
+            suiteosd::AnimateHomeRowsForKey(bool(key&k_Repeat),interruptedRows)&&
             animateHomeRows(previous.firstVisibleSection,first))return osContinue;
         if(osd&&!previous.sideFocused&&!nav.sideFocused&&
             first==previous.firstVisibleSection){

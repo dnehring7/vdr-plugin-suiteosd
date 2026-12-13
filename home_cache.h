@@ -94,6 +94,11 @@ inline bool RetryNativeMusicPoster(bool ok,const std::string &message,unsigned r
         (message=="Musikbibliothek beschäftigt"||message=="Musikbibliothek: Abfrage fehlgeschlagen"||
          message=="MP3-Artwork abgebrochen"||message=="Abgebrochen");
 }
+// A repeated vertical key need not animate the obsolete intermediate
+// viewport. A single settled move retains the approved scroll animation.
+inline constexpr bool AnimateHomeRowsForKey(bool repeat,bool interrupted){
+    return !repeat&&!interrupted;
+}
 // Do not spend the visible worker budget on optional lookahead while
 // authoritative visible recording data is outstanding.
 inline constexpr bool AllowHomePosterLookahead(bool visiblePending,std::size_t active){
