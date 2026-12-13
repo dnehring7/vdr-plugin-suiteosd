@@ -116,3 +116,7 @@ read is a subset of handler. Do not double-count these durations. Real host
 comparison pending. Canonical genre assets passed 58/58 VDR reads and 7/7
 film/music slots at the first stable frame after removing the temporary link;
 VDR PID 334264 unchanged; physical TV presentation not observed.
+
+## PERF – real Home regression correction (13.12.2026)
+
+Operator reports slower Home and missing artwork. Existing real SVDRP trace on VDR PID 558357 / Core Fix 7 shows quick navigation with Recommendations 2/7, Movies 5/7, Series 1/7, Music albums 1/6 on individual first visits; these rails are complete on return. Local genre assets 7/7. A native music artwork unavailable event was logged; exact owner error is not proven. Quick-run 34 keys, 351 flushes (5.055 s cumulative), 59 HTTP calls; recording artwork median 83.656 ms / max 277.389 ms, series rail 500.326 ms. No matched pre-PERF trace in this report; no quantitative regression claim. 0.9.63-dev corrects stale native queue priority, successful rail completion racing cancellation, premature optional poster lookahead while visible recording data is pending, and a bounded retry for transient native album cover failures. Existing four poster slots, two rail lanes, native owner and authorization remain; no new services or polling. Actual VDR build/CI/physical TV and comparative cold/warm performance still NOT_VERIFIED. Flush cost requires separate measured analysis; no unproven animation or ZapCache change.

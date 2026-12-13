@@ -134,7 +134,26 @@ int main()
         assert(pending.back().key=="background"&&!pending.back().visible);
         queue("now-4",true);
         assert(pending.size()==4&&pending.back().key=="now-4"&&pending.back().visible);
+        // Rapid viewport changes demote obsolete visible work without
+        // throwing away already queued work or reversing current FIFO.
+        suiteosd::RefreshNativeHomeVisibility(pending,
+            [](const Work &w){return w.key!="next-1";},
+            [](const Work &w){return w.key=="now-4";});
+        assert(pending.front().visible&&pending.front().key=="next-1");
+        assert(pending[1].visible&&pending[1].key=="now-4");
+        assert(!pending[2].visible&&!pending[3].visible);
+        queue("new-visible",true);
+        assert(pending[2].visible&&pending[2].key=="new-visible"&&!pending.back().visible);
     }
+    assert(suiteosd::RetryNativeMusicPoster(false,"Musikbibliothek beschäftigt",0));
+    assert(suiteosd::RetryNativeMusicPoster(false,"MP3-Artwork abgebrochen",0));
+    assert(!suiteosd::RetryNativeMusicPoster(false,"Musikbibliothek beschäftigt",1));
+    assert(!suiteosd::RetryNativeMusicPoster(false,"MP3-Titel ohne Cover",0));
+    assert(!suiteosd::RetryNativeMusicPoster(false,"MP3-Cover konnte nicht dekodiert werden",0));
+    assert(!suiteosd::RetryNativeMusicPoster(true,"Musikbibliothek beschäftigt",0));
+    static_assert(suiteosd::AllowHomePosterLookahead(false,0));
+    static_assert(!suiteosd::AllowHomePosterLookahead(true,0));
+    static_assert(!suiteosd::AllowHomePosterLookahead(false,1));
     // A visible recommendation promotes its offscreen Genre prerequisite.
     // Foreground work never preempts foreground work or waits behind lookahead.
     assert(suiteosd::HomeRailReadPriority(9,3,3,4,4)==1);

@@ -78,6 +78,27 @@ template<class Work> void QueueNativeHomeWork(std::deque<Work> &pending,Work req
         pending.insert(background,std::move(request));
     }else pending.push_back(std::move(request));
 }
+// Reclassify queued portrait EPG work against the CURRENT viewport, not
+// against the view that originally requested it. Retain FIFO within each
+// class and keep unrelated native work (focus, logos, schedule) intact.
+template<class Work,class IsProgramme,class IsVisible>
+void RefreshNativeHomeVisibility(std::deque<Work> &pending,IsProgramme programme,IsVisible visible){
+    for(auto &work:pending)if(programme(work))work.visible=visible(work);
+    std::stable_partition(pending.begin(),pending.end(),[](const Work &w){return w.visible;});
+}
+// An unsuccessful native owner request is not always a missing cover.
+// Retry a transient result once, after fresh visible cards. Missing covers,
+// unsupported services and deterministic decoding errors remain resolved.
+inline bool RetryNativeMusicPoster(bool ok,const std::string &message,unsigned retries){
+    return !ok&&retries==0&&
+        (message=="Musikbibliothek beschäftigt"||message=="Musikbibliothek: Abfrage fehlgeschlagen"||
+         message=="MP3-Artwork abgebrochen"||message=="Abgebrochen");
+}
+// Do not spend the visible worker budget on optional lookahead while
+// authoritative visible recording data is outstanding.
+inline constexpr bool AllowHomePosterLookahead(bool visiblePending,std::size_t active){
+    return !visiblePending&&active==0;
+}
 // Only retry a transport failure or gateway failure once, never a denial,
 // missing image, invalid request or arbitrary server error.
 inline bool RetryHomePoster(bool ok,long http,const std::string &message,unsigned retries){

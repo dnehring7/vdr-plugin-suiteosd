@@ -76,7 +76,7 @@
 #include <string>
 #include <vector>
 
-static const char *VERSION = "0.9.62-dev";
+static const char *VERSION = "0.9.63-dev";
 static const char *DESCRIPTION = trNOOP("VDR Suite TV OSD");
 
 namespace suiteosd { void RegisterSuiteSkin(); }
@@ -1540,6 +1540,14 @@ public:
         w.w=HL::posterW*width/1600;w.h=HL::programmeArtworkH*height/900;
         w.logoW=std::max(1,49*width/1600);w.logoH=std::max(1,30*height/900);w.pad=std::max(2,8*width/1600);
         return queue(std::move(w),visible);
+    }
+    void prioritizeVisibleProgrammes(const std::set<std::string> &keys){
+        suiteosd::RefreshNativeHomeVisibility(pending,
+            [](const Work &w){return !w.focus&&!w.logoOnly&&!w.landscape;},
+            [&](const Work &w){return keys.count(w.key)!=0;});
+        if(inFlight.rfind("epg:",0)==0&&
+           (inFlight.size()<10||inFlight.compare(inFlight.size()-10,10,":landscape")!=0))
+            inFlightVisible=keys.count(inFlight)!=0;
     }
     static std::string landscapeProgrammeKey(const Programme &p){return programmeKey(p)+":landscape";}
     const suiteosd::Artwork &landscapeProgramme(const Programme &p){
@@ -5285,15 +5293,23 @@ private:
         }
         return false;
     }
-    void requestVisibleNativeProgrammeArtwork(){
-        // A native revision may make a previous scraper miss retryable even
-        // when the displayed programme fields did not change.
+    void requestVisibleNativeProgrammeArtwork(bool request=true){
+        // Reclassify old EPG work before submitting current demand. A
+        // snapshot revision may also make a previous scraper miss retryable
+        // even when the displayed programme fields did not change.
         const int first=nav.firstVisibleSection,columns=HL::visibleColumns(nav.ExpandedSidebar());
+        std::set<std::string> visible;
+        std::vector<const Programme *> wanted;
         for(int section:{1,2})if(section>=first&&section<first+HL::rows){
             const auto &items=section==1?data.now:data.next;
-            for(int i=nav.firstCard[section];i<nav.firstCard[section]+columns&&i<int(items.size());++i)
-                if(i>=0)nativeHome.programme(items[i]);
+            const int begin=std::max(0,nav.firstCard[section]);
+            const int count=std::max(0,std::min(columns,int(items.size())-begin));
+            suiteosd::HomeFocusedFirst(begin,count,nav.card[section],[&](int i){
+                visible.insert(NativeHomeCache::programmeKey(items[i]));wanted.push_back(&items[i]);
+            });
         }
+        nativeHome.prioritizeVisibleProgrammes(visible);
+        if(request)for(const auto *item:wanted)nativeHome.programme(*item);
     }
     void refreshHomeSnapshot(bool initial=false,bool prepared=false){
         suiteosd::SlowScope slow("SNAPSHOT","suite_snapshot_copy",50000);
@@ -7552,7 +7568,10 @@ private:
             rail=&collection.rail;selected=&collection.selected;first=&collection.first;break;
         }
         bool changed=false;
-        if(cancelled){
+        if(cancelled&&!result.status.ok){
+            // A completed successful read still belongs to the exact
+            // request ID. Keep it if the existing revision/scope checks
+            // below admit it, even when cancellation raced its completion.
             // Cancellation is neither an empty collection nor a transport
             // error. Keep its previous projection and let visible demand
             // or ordinary lookahead request a fresh result when needed.
@@ -7859,8 +7878,9 @@ private:
         // the existing Home worker budget and LRU with recording artwork.
         if(homePosterJobs.size()<suiteosd::kHomePosterWorkers&&std::none_of(homePosterJobs.begin(),homePosterJobs.end(),
             [](const auto &v){return v.first.rfind("music:",0)==0;})){
-            const suiteosd::CoreHomeCard *music=nullptr;
-            int musicSection=-1;
+            const suiteosd::CoreHomeCard *music=nullptr,*musicRetry=nullptr;
+            int musicSection=-1,retrySection=-1;
+            bool retryMusic=false;
             auto scanMusic=[&](const HomeRail &rail,int first,int selected,int section){
                 if(music||!rail.status.ok||rail.loading||rail.stale||!rail.attempted)return;
                 const int n=std::max(0,std::min(HL::visibleColumns(nav.ExpandedSidebar()),int(rail.page.cards.size())-first));
@@ -7869,6 +7889,10 @@ private:
                     if(music||key.empty())return;
                     const auto it=publicHomePosters.find(key);
                     if(it==publicHomePosters.end()||it->second.revision!=seenMusicRevision){music=&card;musicSection=section;}
+                    else if(!musicRetry&&!it->second.poster.valid()&&suiteosd::RetryNativeMusicPoster(
+                        it->second.artStatus.ok,it->second.artStatus.message,it->second.retries)){
+                        musicRetry=&card;retrySection=section;
+                    }
                 });
             };
             if(!homeCollections.empty()){
@@ -7877,14 +7901,17 @@ private:
                 const auto it=homeRails.find(section);
                 if(it!=homeRails.end())scanMusic(it->second,nav.firstCard[section],nav.card[section],section);
             });
+            // A busy/aborted cover must not starve other unseen albums.
+            if(!music&&musicRetry){music=musicRetry;musicSection=retrySection;retryMusic=true;}
             if(music){
                 const auto key=musicPosterKey(*music);const auto id=music->music.artworkTrackId;
                 const auto generation=homePosterGeneration,revision=seenMusicRevision;const int w=X(HL::posterW),h=Y(HL::posterW);
                 const auto cancel=detailCancel;
                 const auto traceId=traceArtworkId(key);
-                homePosterJobs.emplace(key,suiteosd::dispatchAsync("music_artwork_submit",[key,id,generation,revision,w,h,cancel,traceId,musicSection]{
-                    suiteosd::homeJobRail(musicSection,-1,true,traceId,generation,revision,"artwork");
+                homePosterJobs.emplace(key,suiteosd::dispatchAsync("music_artwork_submit",[key,id,generation,revision,w,h,cancel,traceId,musicSection,retryMusic]{
+                    suiteosd::homeJobRail(musicSection,-1,true,traceId,generation,revision,retryMusic?"retry":"artwork");
                     HomePosterRead result;result.key=key;result.generation=generation;result.revision=revision;
+                    result.retries=retryMusic?1:0;
                     result.artStatus=suiteosd::ReadNativeMusicArtwork(id,w,h,result.poster,*cancel);return result;
                 },cancel));
             }
@@ -7955,7 +7982,9 @@ private:
         const suiteosd::CoreSearchRecording *candidate=nullptr,*stale=nullptr,*retry=nullptr,*metadata=nullptr;
         struct TraceChoice {int section=-1;bool visible=false;};
         TraceChoice candidateTrace,staleTrace,retryTrace,metadataTrace;
+        bool visibleRailPending=false;
         auto scan=[&](const HomeRail &rail,int first,int selected,int section,bool visible=true,bool history=false){
+            if(visible&&(!rail.attempted||rail.loading||rail.stale))visibleRailPending=true;
             if(!rail.status.ok||candidate)return;
             const int count=std::max(0,std::min(HL::visibleColumns(nav.ExpandedSidebar()),int(rail.page.cards.size())-first));
             suiteosd::HomeFocusedFirst(first,count,selected,[&](int i){
@@ -8009,7 +8038,14 @@ private:
             const int first=nav.firstVisibleSection;
             suiteosd::HomeFocusedFirst(first,HL::rows,nav.section,[&](int section){
                 auto it=homeRails.find(section);
-                if(it!=homeRails.end())scan(it->second,nav.firstCard[section],nav.card[section],section,true,suiteosd::IsPersonalHistory(homeRailKind(section)));
+                // Only recording rails share the network poster path; local
+                // Music/Photos/genre readiness must not block other images.
+                using N=suiteosd::Navigation;
+                const bool recording=section>=3&&section<N::kMusicAlbums&&section!=N::kGenres&&section!=N::kFolders;
+                if(recording){
+                    if(it==homeRails.end())visibleRailPending=true;
+                    else scan(it->second,nav.firstCard[section],nav.card[section],section,true,suiteosd::IsPersonalHistory(homeRailKind(section)));
+                }
             });
         }
         // Complete visible image work before optional title enrichment and
@@ -8028,10 +8064,10 @@ private:
         bool retrying=!candidate&&retry;
         if(retrying){candidate=retry;candidateTrace=retryTrace;}
         if(!candidate){candidate=stale;candidateTrace=staleTrace;}
-        const bool metadataOnly=!candidate&&metadata&&homePosterJobs.empty();
+        const bool metadataOnly=!candidate&&metadata&&homePosterJobs.empty()&&!visibleRailPending;
         if(metadataOnly){candidate=metadata;candidateTrace=metadataTrace;}
         if(!candidate&&!metadata&&homeCollections.empty()&&
-           homePosterJobs.size()<suiteosd::kHomePosterWorkers-1){
+           suiteosd::AllowHomePosterLookahead(visibleRailPending,homePosterJobs.size())){
             const int first=nav.firstVisibleSection;
             for(int section:{first+HL::rows,first-1}){
                 auto it=homeRails.find(section);
@@ -8164,7 +8200,15 @@ private:
             const auto key=result.key;
             auto old=publicHomePosters.find(key);
             if(old!=publicHomePosters.end()){
-                if(!result.artStatus.ok){old->second.revision=result.revision;return {};}
+                if(!result.artStatus.ok){
+                    old->second.revision=result.revision;
+                    // Retain already valid pixels. Remember the bounded
+                    // retry outcome instead of marking a transient miss as
+                    // an implicitly successful cover for this revision.
+                    old->second.artStatus=result.artStatus;
+                    old->second.retries=result.retries;
+                    return {};
+                }
                 forgetComposite(old->second.poster);
                 publicHomePosters.insertOrAssign(key,std::move(result));
             }else{
@@ -8805,6 +8849,9 @@ private:
             drawHomeRail(start+i,HL::headingY(row));
             railDrawPixmap=nullptr;
         }
+        // The animation also paints the exiting row. Its artwork is no
+        // longer foreground demand once the destination has been selected.
+        requestVisibleNativeProgrammeArtwork(false);
         const int from=(previousFirst-start)*step,to=(first-start)*step;
         beginHomeAnimation(strip,true,from,to,first);
         return true;
@@ -8899,6 +8946,7 @@ private:
         }
         nav.firstVisibleSection=HL::firstRow(nav.section,suiteosd::Navigation::kSections,nav.firstVisibleSection);
         const int first=nav.firstVisibleSection;
+        requestVisibleNativeProgrammeArtwork(false);
         loadVisibleHomeRails();
         for(int row=0;row<HL::rows;++row)
             drawHomeRail(first+row,HL::headingY(row));
@@ -9570,7 +9618,11 @@ public:
             target = 0;
         const auto previous=nav;
         const bool railLoaded=target>=3&&(homeRails.find(target)==homeRails.end()||!homeRails.at(target).attempted);
+        // Select work only after navigation has established the new
+        // viewport/focus, not with the previous rail's priority.
+        homeReadBatch=true;
         if(target>=3)loadHomeRail(target);
+        homeReadBatch=false;
         const eOSState result = action(nav.Move(direction, count(target), suiteosd::Navigation::kHomeVisibleCards));
         if (result != osContinue)
             return result;
@@ -9579,6 +9631,7 @@ public:
             if(const auto *p=heroProgramme(0))heroZap.Select(p->channelNumber,cDevice::CurrentChannel(),suiteosd::HeroZap::Clock::now());
         }
         syncZapSelection();
+        if(homeCollections.empty())requestVisibleNativeProgrammeArtwork(false);
         loadVisibleHomeRails();
         scheduleVisibleHomePoster();
         const bool changed=previous.section!=nav.section||previous.SidebarState()!=nav.SidebarState()||
