@@ -4,6 +4,19 @@ Die native TV-Bedien- und Darstellungsoberfläche des **lokalen VDR** für VDR-S
 
 **Projektstatus:** erster Hardwaretest auf yaVDR mit VDR 2.8.3 und VAAPIVideo 1.10.1. Die vollständige visuelle und Stabilitätsabnahme steht aus.
 
+## Lizenz
+
+Der eigene, zur Lizenzierung berechtigte SuiteOSD-Quellcode steht unter der
+**GNU General Public License, Version 3 oder (nach Wahl des Empfängers)
+jeder späteren Version (GPL-3.0-or-later)**. Der vollständige Lizenztext
+steht in [LICENSE](LICENSE).
+
+Übernommene Service- und ABI-Header behalten ihre ursprünglichen Lizenzen
+und Urheberhinweise. Die Herkunft und die Ausnahmen sind in
+[debian/copyright](debian/copyright) sowie in den jeweiligen Vendor-Dateien
+dokumentiert. Die Lizenzentscheidung ersetzt keine Prüfung von Rechten
+Dritter an Code, Logos, Artwork oder sonstigen Ressourcen.
+
 ## Grundsätze
 
 - **Kein Fork von vaapivideo:** Das Ausgabeplugin (z. B. vaapivideo oder softhddevice) bleibt Eigentümer von Video, Audio und OSD-Rendering.
@@ -127,7 +140,7 @@ Mit zum Ziel-VDR passenden Entwicklungsheadern und den in `debian/control` angeg
 dpkg-buildpackage -b -us -uc
 ```
 
-Das Paket nutzt den VDR-API-Suffix aus pkg-config und die ABI-Abhängigkeit über das VDR-Debhelper-Addon. Der isolierte Paketbau für SHA 9ef50852b8d6d27c32f65b47ae78c33fc3bdc344 war mit vdr-dev 2.8.3-0yavdr0~resolute erfolgreich: vdr-plugin-suiteosd_0.9.28~dev_amd64.deb, Depends: vdr-abi-2.8.3-0yavdr, API-Suffix 14. [Joblog](https://github.com/hotzenplotz5/vdr-plugin-suiteosd/actions/runs/46314639472/job/141508624024). Das ist ein Paketbau-/Inhaltsnachweis, keine Installation. Der Build installiert nichts auf dem laufenden VDR. Die Paketierung ist für lokale Hardwaretests bestimmt; eine Veröffentlichung (einschließlich Lizenz- und Provenienzprüfung) ist noch nicht freigegeben.
+Das Paket nutzt den VDR-API-Suffix aus pkg-config und die ABI-Abhängigkeit über das VDR-Debhelper-Addon. Der isolierte Paketbau für SHA 9ef50852b8d6d27c32f65b47ae78c33fc3bdc344 war mit vdr-dev 2.8.3-0yavdr0~resolute erfolgreich: vdr-plugin-suiteosd_0.9.28~dev_amd64.deb, Depends: vdr-abi-2.8.3-0yavdr, API-Suffix 14. [Joblog](https://github.com/hotzenplotz5/vdr-plugin-suiteosd/actions/runs/46314639472/job/141508624024). Das ist ein Paketbau-/Inhaltsnachweis, keine Installation. Der Build installiert nichts auf dem laufenden VDR. Die Paketierung ist für lokale Hardwaretests bestimmt. Die GPLv3-Lizenzentscheidung für den eigenen Quellcode ist dokumentiert; die Veröffentlichung eines konkreten Binärpakets und die vollständige Drittanbieter-Provenienzprüfung bleiben davon getrennt.
 
 **VDR 2.8.4 / Resolute:** Die bestehende optionale Paketdiagnose der GitHub-Actions-Matrix erstellt und installiert das SuiteOSD-Debian-Paket nun auch in einem **isolierten** Resolute-Container mit Seahawks passendem `vdr-dev`/`vdr` 2.8.4, prüft die generierte `vdr-abi-2.8.4-0yavdr`-Abhängigkeit und den Plugin-Ladepfad. [CI-Lauf 47314828911](https://github.com/hotzenplotz5/vdr-plugin-suiteosd/actions/runs/47314828911) für Quellstand `8b0b786d574baa81f27bd0135b700a64766671a3`: bei Erstellung dieser Dokumentation noch nicht abschließend verifiziert. Kein PPA-Upload und keine Installation auf produktivem yaVDR.
 

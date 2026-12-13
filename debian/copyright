@@ -1,15 +1,58 @@
-Provisional local test-package provenance; not a redistribution clearance.
-
 Upstream: https://github.com/hotzenplotz5/vdr-plugin-suiteosd
-Project-wide licensing and contributor provenance still require confirmation.
-The local package build does not constitute a new licensing declaration.
-Do not interpret this document as permission to publish or distribute packages.
 
-The vendored TVScraper service header retains the GPL-2.0-or-later notice and
-upstream attribution documented in vendor/tvscraper/README.md and COPYING.
-The vendored VDR-Suite genre headers retain the originating project's terms;
-the exact originating commit is recorded in vendor/vdr-suite/README.md.
+Own SuiteOSD source code:
+License: GPL-3.0-or-later
+The maintainer selected GNU GPL version 3 or, at the recipient's option,
+any later version on 2026-12-13 for original code that the rights holders
+are authorized to license. See LICENSE for the complete GPLv3 text.
+Copyright remains with the respective rights holders and contributors.
+
+Third-party and shared files retain their original terms and notices:
+
+Files: vendor/tvscraper/services.h
+License: GPL-2.0-or-later
+Source and attribution: vendor/tvscraper/README.md
+Full GPLv2 text: vendor/tvscraper/COPYING
+
+Files: vendor/mp3/service.h
+Copyright: 2001-2006 Stefan Huelswitt; subsequent rights holders as applicable
+License: GPL-2.0-or-later
+Source and retained notice: vendor/mp3/README.md and service.h
+
+Files: vendor/epgsearch/conflict-info.h
+Copyright: 2004-2013 Christian Wieninger
+License: GPL-2.0-or-later
+Source and original attribution recorded in the header.
+
+Files: image-next-service-v1.h
+License: GPL-2.0-or-later
+Shared native ABI; existing SPDX notice retained.
+
+Files: vendor/vdr-suite/CanonicalGenreRegistry.h
+       vendor/vdr-suite/GenreClassification.h
+License: originating VDR-Suite terms (GPL-3.0-or-later for original code
+ authorized by its rights holders)
+Source: pinned commit and paths in vendor/vdr-suite/README.md.
+
+Files: vendor/vdr-suite/SuiteBridgeNativeReplayEvidence.h
+License: GPL-3.0 (as documented by the originating header inventory)
+Source and license reference: vendor/vdr-suite/README.md.
+
+Files: vendor/vdr-suite/MusicNativeMatch.h
+License: GPL-2.0-or-later
+Source: vendor/vdr-suite/README.md; retained SPDX notice in the header.
+
+Files: vendor/zapcache/zapcache_service.h
+Copyright: 2026 Andreas Baierl
+License: MIT
+Full text and source commit: vendor/zapcache/LICENSE and README.md.
+
+On Debian systems the full GNU General Public License texts are available
+in /usr/share/common-licenses/GPL-3 and /usr/share/common-licenses/GPL-2.
+The source repository also preserves the full GPL and MIT texts described above.
+
 The package does not bundle downloaded broadcaster logos or movie artwork.
-
-The vendored ZapCache service header is MIT licensed, copyright 2026 Andreas
-Baierl; source commit and full license text are recorded in vendor/zapcache/.
+This declaration does not relicense third-party material, establish all
+contributor permissions, or certify redistribution of a particular binary
+package. Remaining provenance checks and any separate package publication
+decision are independent of the original-code license selection.
