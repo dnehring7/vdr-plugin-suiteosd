@@ -76,7 +76,7 @@
 #include <string>
 #include <vector>
 
-static const char *VERSION = "0.9.64-dev";
+static const char *VERSION = "0.9.65-dev";
 static const char *DESCRIPTION = trNOOP("VDR Suite TV OSD");
 
 namespace suiteosd { void RegisterSuiteSkin(); }
@@ -7952,21 +7952,26 @@ private:
                 const auto &cards=it->second.page.cards;
                 const int first=nav.firstCard[section];
                 const int n=std::max(0,std::min(HL::visibleColumns(nav.ExpandedSidebar()),int(cards.size())-first));
-                const suiteosd::CoreHomeCard *candidate=nullptr;
+                const suiteosd::CoreHomeCard *candidate=nullptr,*retry=nullptr;
                 suiteosd::HomeFocusedFirst(first,n,nav.card[section],[&](int i){
                     const auto key=historyPosterKey(cards[i]);if(candidate||key.empty())return;
                     const auto old=publicHomePosters.find(key);
                     if(old==publicHomePosters.end()||old->second.revision!=seenMusicHistoryRevision)candidate=&cards[i];
+                    else if(!retry&&suiteosd::RetryHomePoster(old->second.artStatus.ok,
+                        old->second.artStatus.http,old->second.artStatus.message,old->second.retries))retry=&cards[i];
                 });
+                const bool retrying=!candidate&&retry;
+                if(retrying)candidate=retry;
                 if(candidate){
                     const auto key=historyPosterKey(*candidate);const auto id=candidate->historyTrackId;
                     const auto generation=historyArtworkGeneration,revision=seenMusicHistoryRevision;
                     const std::string origin=gCoreUrl,profile=deviceProfilePath();const auto cancel=detailCancel;
                     const int w=X(HL::posterW),h=Y(HL::posterW);
                     const auto traceId=traceArtworkId(key);
-                    homePosterJobs.emplace(key,suiteosd::dispatchAsync("music_history_artwork_submit",[key,id,generation,revision,origin,profile,cancel,w,h,traceId]{
-                        suiteosd::homeJobRail(suiteosd::Navigation::kMusicHistory,int(suiteosd::HomeKind::MusicHistory),true,traceId,generation,revision,"artwork");
+                    homePosterJobs.emplace(key,suiteosd::dispatchAsync("music_history_artwork_submit",[key,id,generation,revision,origin,profile,cancel,w,h,traceId,retrying]{
+                        suiteosd::homeJobRail(suiteosd::Navigation::kMusicHistory,int(suiteosd::HomeKind::MusicHistory),true,traceId,generation,revision,retrying?"retry":"artwork");
                         HomePosterRead result;result.key=key;result.generation=generation;result.revision=revision;
+                        result.retries=retrying?1:0;
                         suiteosd::CoreAdminClient client(origin);suiteosd::DeviceCredential credential;
                         if(cancel->load()||!suiteosd::loadDeviceProfile(profile,origin,credential)||!client.setDeviceCredential(credential)){
                             result.artStatus={false,0,"Keine Geräteanmeldung"};return result;
@@ -8182,7 +8187,10 @@ private:
             if(result.generation!=historyArtworkGeneration||result.revision!=seenMusicHistoryRevision)return {};
             const auto key=result.key;
             auto old=publicHomePosters.find(key);
-            if(old!=publicHomePosters.end()){forgetComposite(old->second.poster);publicHomePosters.insertOrAssign(key,std::move(result));}
+            if(old!=publicHomePosters.end()){
+                if(suiteosd::RetainMusicHistoryPoster(old->second,result))return {};
+                forgetComposite(old->second.poster);publicHomePosters.insertOrAssign(key,std::move(result));
+            }
             else {if(publicHomePosters.size()>=homePosterCapacity())publicHomePosters.evictOldest([&](const auto &,const auto &entry){forgetComposite(entry.poster);});publicHomePosters.emplace(key,std::move(result));}
             return key;
         }

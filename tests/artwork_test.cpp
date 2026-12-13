@@ -151,6 +151,30 @@ int main()
     assert(!suiteosd::RetryNativeMusicPoster(false,"MP3-Titel ohne Cover",0));
     assert(!suiteosd::RetryNativeMusicPoster(false,"MP3-Cover konnte nicht dekodiert werden",0));
     assert(!suiteosd::RetryNativeMusicPoster(true,"Musikbibliothek beschäftigt",0));
+    // The production history merge must retain pixels on a transient refresh
+    // without treating the failure as success or crossing a scope generation.
+    {
+        struct Status {bool ok;long http;std::string message;};
+        struct Pixels {int token;bool valid()const{return token!=0;}};
+        struct Poster {Pixels poster;unsigned long generation,revision;unsigned retries;Status artStatus;};
+        Poster old{{42},7,1,0,{true,200,""}};
+        Poster failure{{0},7,2,0,{false,502,""}};
+        assert(suiteosd::RetainMusicHistoryPoster(old,failure));
+        assert(old.poster.token==42&&old.revision==2&&!old.artStatus.ok&&old.retries==0);
+        assert(suiteosd::RetryHomePoster(old.artStatus.ok,old.artStatus.http,old.artStatus.message,old.retries));
+        failure.retries=1;
+        assert(suiteosd::RetainMusicHistoryPoster(old,failure));
+        assert(old.poster.token==42&&old.retries==1);
+        assert(!suiteosd::RetryHomePoster(old.artStatus.ok,old.artStatus.http,old.artStatus.message,old.retries));
+        for(long code:{401L,403L,404L,500L}){
+            failure.artStatus={false,code,""};
+            assert(!suiteosd::RetainMusicHistoryPoster(old,failure));
+        }
+        failure.artStatus={false,502,""};failure.generation=8;
+        assert(!suiteosd::RetainMusicHistoryPoster(old,failure));
+        failure.generation=7;failure.artStatus={true,200,""};
+        assert(!suiteosd::RetainMusicHistoryPoster(old,failure));
+    }
     static_assert(suiteosd::AnimateHomeRowsForKey(false,false));
     static_assert(!suiteosd::AnimateHomeRowsForKey(true,false));
     static_assert(!suiteosd::AnimateHomeRowsForKey(false,true));

@@ -111,6 +111,15 @@ inline bool RetryHomePoster(bool ok,long http,const std::string &message,unsigne
         (http==502 || http==504 ||
          (http==0 && message=="Core-HTTP-Verbindung fehlgeschlagen"));
 }
+// Keep already displayed personal music pixels only on the existing
+// transient HTTP classification, and only inside the same scope generation.
+// A denial, authoritative miss or changed scope must replace/discard them.
+template<class Poster> bool RetainMusicHistoryPoster(Poster &old,const Poster &incoming){
+    if(old.generation!=incoming.generation||!old.poster.valid()||
+       !RetryHomePoster(incoming.artStatus.ok,incoming.artStatus.http,incoming.artStatus.message,0))return false;
+    old.revision=incoming.revision;old.retries=incoming.retries;old.artStatus=incoming.artStatus;
+    return true;
+}
 // A bounded Home working set with stable node addresses. Evict individual
 // least-recently used entries, never the entire cache on a capacity miss.
 template<class Key,class Value> class HomeLru {
