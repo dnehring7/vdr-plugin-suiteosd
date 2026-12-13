@@ -9320,7 +9320,9 @@ public:
             homeReadQueue.erase(std::remove_if(homeReadQueue.begin(),homeReadQueue.end(),
                 [section](const auto &req){return req.section==section;}),homeReadQueue.end());
             publicHomePosters.eraseIf([&](const auto &key,const auto &entry){
-                if(key.rfind("historymusic:art:",0)!=0)return false;forgetComposite(entry.poster);return true;
+                if(key.rfind("historymusic:art:",0)!=0)return false;
+                forgetComposite(entry.poster);
+                return true;
             });
         }
         if(seenMusicHistoryRevision!=nativeHome.musicHistoryRevision()){
