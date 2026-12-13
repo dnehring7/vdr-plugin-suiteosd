@@ -1,5 +1,9 @@
 # Suite-OSD – Roadmap
 
+## MLD.6 – native SuiteOSD-Paketierung (13.12.2026)
+
+[MLD-6.6-Rezeptkandidat und Abnahme mit Pit](../packaging/mld66/README.md): gepinnter 0.9.62-dev-Quellstand `e8f35ef`, GPL-Lizenzinventar, Cross-Build und dynamischer VDR-API-Suffix; keine zusätzlichen Dienste oder Architektur-Ausschlüsse. Externer MLD-Layer, dessen genaue Paket-ABI-Kopplung, echter BitBake-Build und Hardware-Abnahme bleiben offen. Unabhängig vom Media-Import.
+
 ## HOME.MEDIA – native Music- und Image-Home-Rails (10.12.2026)
 
 Neue ausdrückliche Maintainer-Entscheidung: die Home-Rail-Ausnahme vom 07.12.2026 wird revidiert. Die beiden nativen Sidebar-Einstiege, Galerie, bestehende Rails und freigegebene Live-/ZapCache-/Replay-/EPG-Pfade bleiben unverändert. Abschnitt 5 der AGENTS.md enthält noch den historischen Ausschluss; AGENTS.md bleibt auf ausdrücklichen Auftrag unverändert. Für diese konkrete Erweiterung gilt die neuere Maintainer-Entscheidung, nicht eine allgemeine API- oder Scope-Erweiterung.
