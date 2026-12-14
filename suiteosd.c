@@ -76,7 +76,7 @@
 #include <string>
 #include <vector>
 
-static const char *VERSION = "0.9.68-dev";
+static const char *VERSION = "0.9.69-dev";
 static const char *DESCRIPTION = trNOOP("VDR Suite TV OSD");
 
 namespace suiteosd { void RegisterSuiteSkin(); }
@@ -1491,7 +1491,7 @@ public:
         reset();width=w;height=h;
     }
     void opened(){menu=true;if(publicPrime.valid())publicPrimeRequested=true;publicPrimeCancel.store(true);dirty.clear();evicted.clear();}
-    void closed(){menu=false;dirty.clear();evicted.clear();inFlightVisible=false;for(auto &w:pending)w.visible=false;}
+    void closed(){menu=false;dirty.clear();evicted.clear();inFlightVisible=false;suiteosd::CloseNativeHomeWork(pending);}
     bool graphicsReady()const{return graphicsReady_;}
     unsigned long graphicsRevision()const{return graphicsRevision_;}
     bool visibleWorkPending()const{
@@ -1654,18 +1654,16 @@ public:
             if(auto *device=cDevice::PrimaryDevice())device->GetOsdSize(w,h,aspect);
             const auto area=suiteosd::FullscreenOsdRect(w,h,{cOsd::OsdLeft(),cOsd::OsdTop(),cOsd::OsdWidth(),cOsd::OsdHeight()});
             setSize(area.w,area.h);nativePrimeRequested=false;
-            // Native snapshot only, never a server poll. Bound preparation to
-            // the initial view, then the next rail and horizontal neighbors.
+            // Closed-menu priming retains worker-only logo preparation.
+            // TVScraper resolution itself runs synchronously under VDR locks;
+            // defer uncached programme artwork until the menu needs it.
             privateArtwork.expire();
             if(!hasPreparedSnapshot){nativePrimeRequested=true;}
             else {
-            const auto &snapshot=preparedSnapshot;
-            for(size_t i=0;i<HL::columns&&i<snapshot.now.size();++i)programme(snapshot.now[i],false);
-            for(size_t i=0;i<HL::columns&&i<snapshot.next.size();++i)programme(snapshot.next[i],false);
-            if(snapshot.live.channelNumber>0)requestLogo(snapshot.live.channel,false);
-            // Suite recording artwork is prepared by the authorized public reader, not TVScraper.
-            for(size_t i=HL::columns;i<2*HL::columns&&i<snapshot.now.size();++i)programme(snapshot.now[i],false);
-            for(size_t i=HL::columns;i<2*HL::columns&&i<snapshot.next.size();++i)programme(snapshot.next[i],false);
+                const auto &snapshot=preparedSnapshot;
+                if(snapshot.live.channelNumber>0)requestLogo(snapshot.live.channel,false);
+                for(size_t i=0;i<2*HL::columns&&i<snapshot.now.size();++i)requestLogo(snapshot.now[i].channel,false);
+                for(size_t i=0;i<2*HL::columns&&i<snapshot.next.size();++i)requestLogo(snapshot.next[i].channel,false);
             }
         }
         try{prepareBackground();}catch(const std::exception &){esyslog("suiteosd: background preparation failed");}
@@ -1677,7 +1675,9 @@ public:
         }
         if(!job.valid()&&!pending.empty()){
             auto work=std::move(pending.front());pending.pop_front();
-            try{launch(std::move(work));}catch(const std::exception &){inFlight.clear();inFlightVisible=false;esyslog("suiteosd: cannot launch native Home preparation");}
+            if(suiteosd::NativeHomeWorkAllowed(menu,work.logoOnly)){
+                try{launch(std::move(work));}catch(const std::exception &){inFlight.clear();inFlightVisible=false;esyslog("suiteosd: cannot launch native Home preparation");}
+            }
         }
     }
     void stop(){

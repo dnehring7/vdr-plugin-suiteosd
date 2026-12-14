@@ -145,6 +145,22 @@ int main()
         queue("new-visible",true);
         assert(pending[2].visible&&pending[2].key=="new-visible"&&!pending.back().visible);
     }
+    // Close discards obsolete synchronous scraper requests, not logo
+    // preparation. Opening still permits native programme/focus reads.
+    {
+        struct Work {std::string key;bool visible;bool logoOnly;};
+        std::deque<Work> pending{{"epg",true,false},{"logo-a",true,true},
+            {"focus",false,false},{"landscape",true,false},{"logo-b",false,true}};
+        suiteosd::CloseNativeHomeWork(pending);
+        assert(pending.size()==2&&pending[0].key=="logo-a"&&pending[1].key=="logo-b");
+        assert(!pending[0].visible&&!pending[1].visible);
+        suiteosd::CloseNativeHomeWork(pending);
+        assert(pending.size()==2);
+        assert(!suiteosd::NativeHomeWorkAllowed(false,false));
+        assert(suiteosd::NativeHomeWorkAllowed(false,true));
+        assert(suiteosd::NativeHomeWorkAllowed(true,false));
+        assert(suiteosd::NativeHomeWorkAllowed(true,true));
+    }
     assert(suiteosd::RetryNativeMusicPoster(false,"Musikbibliothek beschäftigt",0));
     assert(suiteosd::RetryNativeMusicPoster(false,"MP3-Artwork abgebrochen",0));
     assert(!suiteosd::RetryNativeMusicPoster(false,"Musikbibliothek beschäftigt",1));

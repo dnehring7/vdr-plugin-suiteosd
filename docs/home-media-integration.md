@@ -165,3 +165,21 @@ at 18f8ca9: 14/14 jobs passed. The VDR 2.8.4 diagnostic explicitly
 reported three NATIVE_SERIES_RETRY and NATIVE_SERIES_NAV passes.
 Run 470 stopped before these checks because a rapid key superseded the
 animation awaited by the fixture. The test now measures a settled scroll.
+
+
+### PERF – closed Home native scraper scheduling (0.9.69-dev, 14.12.2026)
+
+The Fix 12 trace documented a 5146 ms GetScraperVideo main-thread call.
+NativeHomeCache::closed previously demoted pending requests without removing
+them; native snapshot changes also enqueued fresh programme artwork with
+Home closed. Keep the existing thread/lock contract and discard pending
+programme/focus/timeline work on close. Closed native priming prepares
+channel logos only (asynchronous file/decode); completed cached pixels,
+in-flight decode completion, snapshots, graphics and authorized public
+artwork priming remain intact. Reopening schedules native artwork on demand.
+Cold native EPG posters may appear later; compare actual cold/warm opening,
+navigation and closed-TV stalls. This removes new closed-Home native
+GetScraperVideo dispatches, not all VDR/TVScraper service calls. No API,
+thread ownership, authorization or persistent-cache change. Queue policy
+regression assertions added to the existing artwork test; build, CI,
+physical TV and package acceptance remain NOT_VERIFIED.

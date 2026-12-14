@@ -81,6 +81,17 @@ template<class Work> void QueueNativeHomeWork(std::deque<Work> &pending,Work req
         pending.insert(background,std::move(request));
     }else pending.push_back(std::move(request));
 }
+// The native scraper resolves VDR objects synchronously on the main thread.
+// Closed Home may prepare logos, but must not start another scraper call.
+inline constexpr bool NativeHomeWorkAllowed(bool menu,bool logoOnly){
+    return menu||logoOnly;
+}
+template<class Work> void CloseNativeHomeWork(std::deque<Work> &pending){
+    pending.erase(std::remove_if(pending.begin(),pending.end(),[](const Work &w){
+        return !NativeHomeWorkAllowed(false,w.logoOnly);
+    }),pending.end());
+    for(auto &w:pending)w.visible=false;
+}
 // Reclassify queued portrait EPG work against the CURRENT viewport, not
 // against the view that originally requested it. Retain FIFO within each
 // class and keep unrelated native work (focus, logos, schedule) intact.
