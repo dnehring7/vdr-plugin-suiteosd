@@ -71,6 +71,7 @@ class Core(http.server.ThreadingHTTPServer):
         self.movie_detail_attempted = threading.Event()
         self.movie_detail_blocked = threading.Event()
         self.movie_detail_release = threading.Event()
+        self.fail_series_once = False
         self.movie_rail_reads = 0
         self.hold_movie_rail = False
         self.movie_rail_blocked = threading.Event()
@@ -228,6 +229,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return reply(movie_pngs[number],cache="no-store" if number==102 else "private, max-age=300")
                 return reply(png,cache="private, max-age=300")
         if path=="/api/v1/genres/recordings" and q.get("genreId")==["series"]:
+            with self.server.lock:
+                fail=self.server.fail_series_once
+                self.server.fail_series_once=False
+            if fail: return reply({"code":"backend_unavailable"},503)
             items=[{"recordingId":f"rec_{i:032x}","backendId":"default","title":f"Folge {i}",
                     "preferredArtworkId":"a"*32,
                     "cardMetadata":{"mediaType":"series","title":"Fixture Series","episodeName":f"Folge {i}",
@@ -971,6 +976,8 @@ def measure(mode):
                   {i for i,s,_ in t if s=="take"})>=6,60)
         for k in ("Right","Right","Left"): key(k)
         if mode=="fast":
+            # Fail the initial series read, even if it is adjacent lookahead.
+            with core.lock: core.fail_series_once=True
             # Movies precede series at section 6, as in Web Home. One artwork returns 503.
             start=cursor()
             for _ in range(3): key("Down")
@@ -983,7 +990,9 @@ def measure(mode):
             # Series is section 7. The existing collection navigation must
             # open the canonical group and its season without another query.
             key("Down")
-            stage("series_rail_ready")
+            stage("rail_retry_visible",start)
+            stage("series_rail_ready",start)
+            print("NATIVE_SERIES_RETRY PASS visible recovery after HTTP 503",flush=True)
             start=cursor()
             key("Ok");stage("series_collection_open",start)
             key("Ok");stage("series_season_open",start)

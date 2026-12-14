@@ -128,3 +128,22 @@ Operator reports slower Home and missing artwork. Existing real SVDRP trace on V
 0.9.66-dev follow-up to the installed 0.9.65-dev host trace: cold scroll showed New recordings 0/7, Movies and Series 7/7, Music albums 6/6; return completed the populated rails. The trace contained a 1.720 s card worker, a separate 17.198 s recorded result readback gap and 1.187 s Core vdr_poll stall; these are not proven to share a cause. The native New fallback previously launched an individual canonical search while the authoritative rail was pending. Keep the native titles and cached pixels, but defer new fallback searches until that rail settles unsuccessfully; unauthenticated/native projections and the recording browser retain their existing path. Include the existing card future in the dashboard fast-response predicate so a pending fallback read is not omitted. No new worker, polling or authorization changes. Native host and physical TV validation pending.
 
 0.9.67-dev: physical TV reported much faster with Core Fix 9, but occasional fast-navigation pauses remain. Host journal at 20:38:23–24 showed two VAAPIVideo atomic commit failures (ENOSPC) and a 1321 ms video queue refill after leaving the hero preview. Separate from that transition, sidebar moves at 20:38:51 issued four fullscreen/preview pairs within 71 ms. Negotiate the next preview slot first; on the same device apply it directly instead of restoring fullscreen before each move. Invalid slots, real replay, leaving preview and changing devices retain restoration. No change to ZapCache, vertical animation, renderer, or Core. Exact causation of the reported freeze and physical TV acceptance remain open.
+
+### PERF-FINAL.1 Fix 14 · 0.9.68-dev · 14 December 2026
+
+With Core 0314d31 and SuiteOSD 3f91b5a the 120 s manual run covered 96
+views and 72 HTTP calls (46 artwork, maximum 350.9 ms). Open took 52.8 ms.
+No Core stalls appeared in the supplied excerpt. Series job 117 spent
+0.5 ms queued and 814.5 ms working. Series scans all 100-item pages before
+publication. Web can report partial progress and coalesce the scan.
+The six genre membership calls include other possible consumers. Attribute
+them by dispatch ID before changing pagination. Final frames are not
+first-paint times. The earlier post-film failure was not reproduced.
+
+An initial transient failure used to leave attempted set until invalidation.
+The existing visible pass now retries after 250 ms and then 1 s at most,
+including prerequisites for recommendations and random folders. No retry
+for denied access, invalid data or authoritative empty responses. Existing
+request IDs, cancellation and scoped invalidations still own admission.
+Test with a single injected Series 503 and verify recovery without another
+key. Real post-film acceptance, scraper stalls and SQLite phases remain open.

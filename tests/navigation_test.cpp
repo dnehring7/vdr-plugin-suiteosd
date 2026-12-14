@@ -73,6 +73,29 @@ int main()
         gate.Arm(3,9,now);assert(gate.Refresh(1,9)&&!gate.Blocked(3)); // external switch
     }
     using namespace suiteosd;
+    {
+        HomeRailRetry retry;
+        for(long code:{401,403,404,429,500,200,0}){
+            retry.finish(false,code,"",1);
+            assert(!retry.take(true,9000000000LL));
+        }
+        retry.finish(false,503,"",1);
+        assert(!retry.take(true,250000000));
+        assert(!retry.take(false,250000001));
+        assert(retry.take(true,250000001));
+        assert(!retry.take(true,250000001));
+        retry.finish(false,0,"Core-HTTP-Verbindung fehlgeschlagen",300000000);
+        assert(!retry.take(true,1299999999));
+        assert(retry.take(true,1300000000));
+        retry.finish(false,504,"",1400000000);
+        assert(!retry.take(true,9000000000LL));
+        retry.finish(true,200,"",0);
+        retry.finish(false,502,"",1);
+        assert(retry.take(true,250000001));
+        retry.finish(false,503,"",1);
+        retry={}; // SSE/profile invalidation
+        assert(!retry.take(true,9000000000LL));
+    }
     struct Pixels {std::vector<uint32_t> argb;bool valid()const{return !argb.empty();}};
     // Real cache invalidation must retain the exact visible fallback node
     // and pixels, and schedule one retry only after a snapshot changes.

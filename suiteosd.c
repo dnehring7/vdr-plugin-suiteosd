@@ -76,7 +76,7 @@
 #include <string>
 #include <vector>
 
-static const char *VERSION = "0.9.67-dev";
+static const char *VERSION = "0.9.68-dev";
 static const char *DESCRIPTION = trNOOP("VDR Suite TV OSD");
 
 namespace suiteosd { void RegisterSuiteSkin(); }
@@ -1761,6 +1761,7 @@ private:
         bool attempted = false;
         bool stale = false, loading = false;
         suiteosd::CoreStatus lastReadFailure;
+        suiteosd::HomeRailRetry retry;
         unsigned long requestId=0;
     };
     std::map<int,HomeRail> homeRails;
@@ -7469,6 +7470,7 @@ private:
         if(!profileChanged&&rail.loading&&std::any_of(homeReadQueue.begin(),homeReadQueue.end(),
             [&](const auto &req){return req.id==rail.requestId;}))return;
         if(rail.loading&&rail.attempted&&!profileChanged)suiteosd::homeTrace("rail_inflight_invalidated");
+        rail.retry={};
         rail.attempted=false;
         if(profileChanged){rail.loading=false;rail.requestId=0;}
     }
@@ -7527,6 +7529,20 @@ private:
         homeReadBatch=true;
         bool changed=false;
         const int first=nav.firstVisibleSection;
+        // Retry only visible demand (including hidden prerequisites).
+        // Rebuild each request with the current profile, key and request ID.
+        using N=suiteosd::Navigation;
+        const auto visible=[&](int section){return section>=first&&section<first+HL::rows;};
+        for(auto &[section,rail]:homeRails){
+            if(!rail.retry.due||rail.loading||!rail.attempted)continue;
+            const bool demand=visible(section)||
+                (section==N::kGenres&&visible(N::kRecommendation))||
+                (section==N::kFolders&&visible(N::kRandomFolder));
+            if(rail.retry.take(demand,suiteosd::monotonicNs())){
+                suiteosd::homeTrace("rail_retry_visible");
+                loadHomeRail(section,true);
+            }
+        }
         for(int section=std::max(3,first);section<first+HL::rows;++section){
             const auto it=homeRails.find(section);
             if(it!=homeRails.end()&&it->second.attempted)continue;
@@ -7603,6 +7619,8 @@ private:
                 }
                 launchHomeRead();return false;
             }
+            if(result.request.section>=0)
+                rail->retry.finish(result.status.ok,result.status.http,result.status.message,suiteosd::monotonicNs());
             rail->lastReadFailure=result.status.ok?suiteosd::CoreStatus{}:result.status;
             const auto kind=result.request.kind;
             if(suiteosd::UseNativeHomeHistory(kind,result.status.ok,result.page.historyScope,

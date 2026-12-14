@@ -114,6 +114,22 @@ inline bool RetryHomePoster(bool ok,long http,const std::string &message,unsigne
         (http==502 || http==504 ||
          (http==0 && message=="Core-HTTP-Verbindung fehlgeschlagen"));
 }
+// Only the existing visible-demand pass can consume a deadline. Never
+// retain a request, credential or page across an invalidation.
+struct HomeRailRetry {
+    unsigned used=0;
+    std::int64_t due=0;
+    void finish(bool ok,long http,const std::string &message,std::int64_t now){
+        if(ok){*this={};return;}
+        due=0;
+        if(used<2&&(http==503||RetryHomePoster(false,http,message,0)))
+            due=now+(used==0?250000000LL:1000000000LL);
+    }
+    bool take(bool visible,std::int64_t now){
+        if(!visible||!due||now<due)return false;
+        ++used;due=0;return true;
+    }
+};
 // Keep already displayed personal music pixels only on the existing
 // transient HTTP classification, and only inside the same scope generation.
 // A denial, authoritative miss or changed scope must replace/discard them.
