@@ -136,9 +136,20 @@ views and 72 HTTP calls (46 artwork, maximum 350.9 ms). Open took 52.8 ms.
 No Core stalls appeared in the supplied excerpt. Series job 117 spent
 0.5 ms queued and 814.5 ms working. Series scans all 100-item pages before
 publication. Web can report partial progress and coalesce the scan.
-The six genre membership calls include other possible consumers. Attribute
-them by dispatch ID before changing pagination. Final frames are not
-first-paint times. The earlier post-film failure was not reproduced.
+Dispatch 117 started offscreen. Five of six genre requests belonged to
+Series, all HTTP 200 (796.875 ms total, 404.734 ms inside handlers).
+The UI took the result at +827.75 ms, before the first observed stable
+Series frame (+871.01 ms, 1/7 posters), then 7/7 at +1205.91 ms.
+This healthy run cannot establish post-film stability or physical paint time.
+
+Under Fix 12, 01:10:27 Continue and 01:10:54 Recent spent 2291 and
+3901 ms in the cache status SQLite path with zero measured repository
+mutex wait and 2/1 microseconds of scope lease wait. Both returned 200.
+The first menu closed at 01:11:31 before refresh started at 01:11:33.
+The next opening saw four cache_not_ready responses. GetScraperVideo
+held the VDR main thread for 5146 ms at 01:12:56. A further 3956 ms
+handler ended at 01:13:00. Under Fix 13 at 07:40:29 a separate Agent
+heartbeat took 3240 ms. No evidence ties it to a concurrent Home outage.
 
 An initial transient failure used to leave attempted set until invalidation.
 The existing visible pass now retries after 250 ms and then 1 s at most,
@@ -147,3 +158,10 @@ for denied access, invalid data or authoritative empty responses. Existing
 request IDs, cancellation and scoped invalidations still own admission.
 Test with a single injected Series 503 and verify recovery without another
 key. Real post-film acceptance, scraper stalls and SQLite phases remain open.
+
+
+[Run 471](https://github.com/hotzenplotz5/vdr-plugin-suiteosd/actions/runs/49231499285)
+at 18f8ca9: 14/14 jobs passed. The VDR 2.8.4 diagnostic explicitly
+reported three NATIVE_SERIES_RETRY and NATIVE_SERIES_NAV passes.
+Run 470 stopped before these checks because a rapid key superseded the
+animation awaited by the fixture. The test now measures a settled scroll.
