@@ -1500,7 +1500,7 @@ public:
     }
     void setSize(int w,int h){
         if(w==width&&h==height)return;
-        reset();width=w;height=h;
+        reset();width=w;height=h;nextWeather={};
     }
     void opened(){menu=true;if(publicPrime.valid())publicPrimeRequested=true;publicPrimeCancel.store(true);dirty.clear();evicted.clear();}
     void closed(){menu=false;dirty.clear();evicted.clear();inFlightVisible=false;suiteosd::CloseNativeHomeWork(pending);}
@@ -1666,8 +1666,7 @@ public:
         // Read the same bounded native snapshot. Rasterize the embedded icons
         // once per actual OSD geometry on this existing worker, not per draw.
         const bool needArt=width>0&&height>0&&!weatherArt_.matches(width,height);
-        if(menu&&(gWeatherSidebar||gWeatherRail)&&!weatherJob.valid()&&
-           (Clock::now()>=nextWeather||(needArt&&weather_.visible()))){
+        if(menu&&(gWeatherSidebar||gWeatherRail)&&!weatherJob.valid()&&Clock::now()>=nextWeather){
             nextWeather=Clock::now()+std::chrono::minutes(1);
             try{weatherJob=suiteosd::dispatchAsync("weather_snapshot",[w=width,h=height,needArt,visible=weather_.visible()]{
                 WeatherResult result;
