@@ -12,6 +12,13 @@ int main(){
     assert(!AcceptWeather(w,ReadWeatherHome(call)));
     assert(AcceptWeather(w,{}));assert(w.stale&&w.visible());
     assert(!AcceptWeather(w,{}));assert(AcceptWeather(w,ReadWeatherHome(call))&&!w.stale);
+    int reads=0;
+    auto inconsistent=[&](const char *id,void *data){
+        if(std::strcmp(id,"Weatherforecast-GetConfig-v1.0")==0){
+            static_cast<cServiceWeatherConfigV1*>(data)->city=++reads==1?"Hamburg":"Berlin";return true;
+        }return call(id,data);
+    };
+    assert(!ReadWeatherHome(inconsistent).available);
     assert(WeatherDegrees(-3.2f)=="-3°");
     assert(WeatherGlyph("partly-cloudy-day")==WeatherIcon::Partly);
     int rects=0;DrawWeatherGlyph(WeatherIcon::Rain,[&](int,int,int,int,bool){++rects;});assert(rects>3);

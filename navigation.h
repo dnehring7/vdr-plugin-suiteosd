@@ -55,7 +55,7 @@ struct Navigation {
             firstCard[section] = card[section] - columns + 1;
     }
 
-    Activation Move(Direction key, int sectionCount, int visibleCards)
+    Activation Move(Direction key, int sectionCount, int visibleCards, bool allowWeatherSidebar=true)
     {
         if (key == Direction::Back) {
             if(!sideFocused)return Activation::Close;
@@ -64,7 +64,7 @@ struct Navigation {
         }
         if (sideFocused) {
             if (key == Direction::Up)
-                sideIndex = sideIndex==kWeatherItem?kWeatherItem:sideIndex==0&&weatherSidebar?kWeatherItem:std::max(0, sideIndex - 1);
+                sideIndex = sideIndex==kWeatherItem?kWeatherItem:sideIndex==0&&weatherSidebar&&allowWeatherSidebar?kWeatherItem:std::max(0, sideIndex - 1);
             else if (key == Direction::Down)
                 sideIndex = sideIndex==kWeatherItem?0:std::min(kSidebarItems - 1, sideIndex + 1);
             else if (key == Direction::Left)

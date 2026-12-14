@@ -1496,7 +1496,7 @@ public:
         if(w==width&&h==height)return;
         reset();width=w;height=h;
     }
-    void opened(){menu=true;nextWeather={};if(publicPrime.valid())publicPrimeRequested=true;publicPrimeCancel.store(true);dirty.clear();evicted.clear();}
+    void opened(){menu=true;if(publicPrime.valid())publicPrimeRequested=true;publicPrimeCancel.store(true);dirty.clear();evicted.clear();}
     void closed(){menu=false;dirty.clear();evicted.clear();inFlightVisible=false;suiteosd::CloseNativeHomeWork(pending);}
     bool graphicsReady()const{return graphicsReady_;}
     unsigned long graphicsRevision()const{return graphicsRevision_;}
@@ -3553,9 +3553,9 @@ private:
                 return osContinue;
             }
             if (base == kUp)
-                nav.Move(suiteosd::Direction::Up, 1, 4);
+                nav.Move(suiteosd::Direction::Up, 1, 4, false);
             else if (base == kDown)
-                nav.Move(suiteosd::Direction::Down, 1, 4);
+                nav.Move(suiteosd::Direction::Down, 1, 4, false);
             else if (base == kOk) {
                 const int target = nav.sideIndex;
                 nav.sideFocused = false;
@@ -6062,8 +6062,8 @@ private:
             return coreAdminKey(key);
         if (nav.sideFocused) {
             switch (key) {
-            case kUp: nav.Move(suiteosd::Direction::Up, 1, 2); break;
-            case kDown: nav.Move(suiteosd::Direction::Down, 1, 2); break;
+            case kUp: nav.Move(suiteosd::Direction::Up, 1, 2, false); break;
+            case kDown: nav.Move(suiteosd::Direction::Down, 1, 2, false); break;
             case kLeft:
             case kBack:
             case kRight: nav.sideFocused = false; break;
@@ -9343,6 +9343,7 @@ public:
         const bool weatherChanged=seenWeatherRevision!=nativeHome.weatherRevision();
         if(weatherChanged){seenWeatherRevision=nativeHome.weatherRevision();syncWeatherNavigation();}
         if(weatherDetails){
+            if(key&k_Release)return osContinue;
             if(base==kBack||base==kInfo){weatherDetails=false;draw();}
             else if(base==kLeft||base==kRight){
                 weatherHourPage=std::clamp(weatherHourPage+(base==kRight?1:-1),0,
@@ -9779,13 +9780,18 @@ public:
             nav.sideIndex == 0)
             target = 0;
         const auto previous=nav;
-        const bool railLoaded=target>=3&&(homeRails.find(target)==homeRails.end()||!homeRails.at(target).attempted);
+        const bool railLoaded=target>=3&&target<suiteosd::Navigation::kWeather&&(homeRails.find(target)==homeRails.end()||!homeRails.at(target).attempted);
         // Select work only after navigation has established the new
         // viewport/focus, not with the previous rail's priority.
         homeReadBatch=true;
         if(target>=3)loadHomeRail(target);
         homeReadBatch=false;
         const eOSState result = action(nav.Move(direction, count(target), suiteosd::Navigation::kHomeVisibleCards));
+        if(weatherDetails){
+            // Preserve the actual Home focus/scroll and three-state sidebar
+            // while the independent native details page owns remote input.
+            nav=previous;draw();return osContinue;
+        }
         if (result != osContinue)
             return result;
         if(heroZapActive()&&previous.section==0&&!previous.sideFocused&&previous.card[0]!=nav.card[0]&&

@@ -295,6 +295,8 @@ int main()
     weather.Move(Direction::Up,7,7);
     weather.Move(Direction::Up,7,7);assert(weather.sideIndex==Navigation::kWeatherItem);
     assert(weather.Move(Direction::Select,7,7)==Activation::Module);
+    weather.sideFocused=true;weather.sideIndex=0;
+    weather.Move(Direction::Up,7,7,false);assert(weather.sideIndex==0);
     Navigation without;without.section=Navigation::kPhotos;
     without.Move(Direction::Down,5,7);assert(without.section==Navigation::kPhotos);
     assert(HomeLayout::remainingMinutes(100,5500,2800)==45);
