@@ -21,5 +21,15 @@ int main(){
     assert(!ReadWeatherHome(inconsistent).available);
     assert(WeatherDegrees(-3.2f)=="-3°");
     assert(WeatherGlyph("partly-cloudy-day")==WeatherIcon::Partly);
-    int rects=0;DrawWeatherGlyph(WeatherIcon::Rain,[&](int,int,int,int,bool){++rects;});assert(rects>3);
+    assert(WeatherGlyph("clear-day")==WeatherIcon::Sun);
+    assert(WeatherGlyph("clear-night")==WeatherIcon::Moon);
+    assert(WeatherGlyph("partly-cloudy-night")==WeatherIcon::PartlyNight);
+    assert(WeatherGlyph("02n")==WeatherIcon::PartlyNight);
+    assert(WeatherGlyph("cloudy")==WeatherIcon::Cloud);
+    assert(WeatherGlyph("rain")==WeatherIcon::Rain);
+    assert(WeatherGlyph("snow")==WeatherIcon::Snow);
+    assert(WeatherGlyph("sleet")==WeatherIcon::Sleet);
+    assert(WeatherGlyph("thunderstorm")==WeatherIcon::Storm);
+    assert(WeatherGlyph("fog")==WeatherIcon::Fog);
+    assert(WeatherGlyph("wind")==WeatherIcon::Wind);
 }

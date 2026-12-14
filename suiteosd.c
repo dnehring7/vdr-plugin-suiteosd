@@ -6,6 +6,7 @@
  */
 #include "navigation.h"
 #include "weather_home.h"
+#include "weather_artwork.h"
 #include "music_home_native.h"
 #include "photo_home_native.h"
 #include "zapcache_selection.h"
@@ -77,7 +78,7 @@
 #include <string>
 #include <vector>
 
-static const char *VERSION = "0.9.69-dev";
+static const char *VERSION = "0.9.70-dev";
 static const char *DESCRIPTION = trNOOP("VDR Suite TV OSD");
 
 namespace suiteosd { void RegisterSuiteSkin(); }
@@ -1098,7 +1099,12 @@ class NativeHomeCache {
         bool missing=false;
     };
     suiteosd::WeatherHome weather_;
-    suiteosd::DispatchFuture<suiteosd::WeatherHome> weatherJob;
+    suiteosd::WeatherArtworkSet weatherArt_;
+    struct WeatherResult {
+        suiteosd::WeatherHome snapshot;
+        suiteosd::WeatherArtworkSet artwork;
+    };
+    suiteosd::DispatchFuture<WeatherResult> weatherJob;
     Clock::time_point nextWeather{};
     unsigned long weatherRevision_=0;
     std::deque<Work> pending;
@@ -1507,6 +1513,9 @@ public:
     void cancelPending(){++generation;pending.clear();nativePrimeRequested=true;}
     const suiteosd::WeatherHome &weather()const{return weather_;}
     unsigned long weatherRevision()const{return weatherRevision_;}
+    const suiteosd::Artwork &weatherArt(suiteosd::WeatherArtSlot slot,suiteosd::WeatherIcon icon)const{
+        return weatherArt_.matches(width,height)?weatherArt_.get(slot,icon):empty;
+    }
     bool weatherPending()const{return weatherJob.valid();}
     unsigned long snapshotRevision()const{return snapshotRevision_;}
     const Snapshot *snapshot()const{return hasPreparedSnapshot?&preparedSnapshot:nullptr;}
@@ -1536,7 +1545,7 @@ public:
         for(const auto &a:backgrounds)total+=bytes(a);
         total+=frames.totalWeight([](const auto &v){return bytes(v.image);});
         for(const auto &v:glyphs)total+=bytes(v.second.image);
-        return total;
+        return total+weatherArt_.bytes();
     }
     static std::size_t focusBytes(const NativeFocusPreview &v){
         std::size_t total=bytes(v.fanart);
@@ -1646,19 +1655,29 @@ public:
     void tick(){
         if(stopped)return;
         if(weatherJob.valid()&&weatherJob.wait_for(std::chrono::seconds(0))==std::future_status::ready){
-            suiteosd::WeatherHome value;
+            WeatherResult value;
             try{value=weatherJob.get();}catch(const std::exception &){}
-            if(suiteosd::AcceptWeather(weather_,std::move(value)))++weatherRevision_;
+            bool changed=suiteosd::AcceptWeather(weather_,std::move(value.snapshot));
+            if(value.artwork.matches(width,height)){
+                weatherArt_=std::move(value.artwork);changed=true;
+            }
+            if(changed)++weatherRevision_;
         }
-        // Native provider has no event service. Read only its bounded cached
-        // snapshot while Home is open; never invoke it on the VDR UI thread.
-        if(menu&&(gWeatherSidebar||gWeatherRail)&&!weatherJob.valid()&&Clock::now()>=nextWeather){
+        // Read the same bounded native snapshot. Rasterize the embedded icons
+        // once per actual OSD geometry on this existing worker, not per draw.
+        const bool needArt=width>0&&height>0&&!weatherArt_.matches(width,height);
+        if(menu&&(gWeatherSidebar||gWeatherRail)&&!weatherJob.valid()&&
+           (Clock::now()>=nextWeather||(needArt&&weather_.visible()))){
             nextWeather=Clock::now()+std::chrono::minutes(1);
-            try{weatherJob=suiteosd::dispatchAsync("weather_snapshot",[]{
+            try{weatherJob=suiteosd::dispatchAsync("weather_snapshot",[w=width,h=height,needArt,visible=weather_.visible()]{
+                WeatherResult result;
                 auto *owner=cPluginManager::GetPlugin("weatherforecast");
-                return suiteosd::ReadWeatherHome([owner](const char *id,void *data){
+                result.snapshot=suiteosd::ReadWeatherHome([owner](const char *id,void *data){
                     return owner&&owner->Service(id,data);
                 });
+                if(needArt&&(visible||result.snapshot.visible()))
+                    result.artwork=suiteosd::PrepareWeatherArtwork(w,h);
+                return result;
             });}catch(const std::exception &){}
         }
         processReplayEvents();
@@ -3722,9 +3741,9 @@ private:
     int cinematicSidebarWidth() const {return nav.ExpandedSidebar()?HL::expandedSidebarWidth:nav.IconSidebar()?HL::sidebarWidth:0;}
     int homeCardX(int col) const {return HL::cardX(col,nav.ExpandedSidebar(),nav.IconSidebar());}
     int homeLeft() const {return homeCardX(0);}
-    const suiteosd::Artwork &cinematicBackground(bool sidebarPatch=false)
+    const suiteosd::Artwork &cinematicBackground(bool sidebarPatch=false,bool plain=false)
     {
-        auto &bg=cinematicBackgrounds[(nav.ExpandedSidebar()||sidebarPatch)?1:0];
+        auto &bg=cinematicBackgrounds[(!plain&&(nav.ExpandedSidebar()||sidebarPatch))?1:0];
         if(!bg.valid()||bg.width!=width||bg.height!=height){
             cinematicFrames.clear();cinematicComposites.clear();cinematicGlyphs.clear();
             // The full approved raster is generated by prepareBackground() on its worker.
@@ -3763,11 +3782,11 @@ private:
     {
         drawCinemaImage(cinematicBackground(),0,0);
     }
-    const suiteosd::CinemaPatch &cinemaFrame(int x,int y,int w,int h,int radius,suiteosd::CinemaStyle style)
+    const suiteosd::CinemaPatch &cinemaFrame(int x,int y,int w,int h,int radius,suiteosd::CinemaStyle style,bool plain=false)
     {
         const bool sidebarPatch=style==suiteosd::CinemaStyle::Sidebar;
-        const auto &bg=cinematicBackground(sidebarPatch);
-        const std::array<int,7> key{{x,y,w,h,radius,int(style),(nav.ExpandedSidebar()||sidebarPatch)?1:0}};
+        const auto &bg=cinematicBackground(sidebarPatch,plain);
+        const std::array<int,7> key{{x,y,w,h,radius,int(style),(!plain&&(nav.ExpandedSidebar()||sidebarPatch))?1:0}};
         auto it=cinematicFrames.find(key);
         if(it!=cinematicFrames.end())return it->second;
         suiteosd::CinemaPatch patch;
@@ -3789,9 +3808,9 @@ private:
         while(cinematicFrames.size()&&(cinematicFrames.size()>=160||cinematicFrames.totalWeight(bytes)+bytes(patch)>suiteosd::CinematicFrameBudget(width,height)))cinematicFrames.evictOldest();
         return cinematicFrames.emplace(key,std::move(patch)).first->second;
     }
-    void cinemaPanel(int x,int y,int w,int h,int radius,suiteosd::CinemaStyle style)
+    void cinemaPanel(int x,int y,int w,int h,int radius,suiteosd::CinemaStyle style,bool plain=false)
     {
-        const auto &f=cinemaFrame(x,y,w,h,radius,style);
+        const auto &f=cinemaFrame(x,y,w,h,radius,style,plain);
         drawCinemaImage(f.image,f.x,f.y);
     }
     // Draw only a neutral local symbol; no synthetic cover or network request.
@@ -8474,10 +8493,19 @@ private:
         traceRailDrawing=nullptr;
         f.composedNs=suiteosd::monotonicNs();
     }
-    void weatherGlyph(const cServiceWeatherPointV1 &p,int x,int y,int scale){
-        suiteosd::DrawWeatherGlyph(suiteosd::WeatherGlyph(p.icon),[&](int a,int b,int w,int h,bool accent){
-            fill(x+a*scale,y+b*scale,x+(a+w)*scale-1,y+(b+h)*scale-1,accent?0xFFF4CB70u:kText);
-        });
+    void weatherGlyph(suiteosd::WeatherIcon icon,int x,int y,int logicalSize,suiteosd::WeatherArtSlot slot){
+        const auto &art=nativeHome.weatherArt(slot,icon);
+        if(art.valid())drawCinemaImage(art,X(x)+(X(logicalSize)-art.width)/2,Y(y)+(Y(logicalSize)-art.height)/2);
+    }
+    void weatherGlyph(const cServiceWeatherPointV1 &p,int x,int y,int size,suiteosd::WeatherArtSlot slot){
+        weatherGlyph(suiteosd::WeatherGlyph(p.icon),x,y,size,slot);
+    }
+    int weatherTextWidth(const std::string &text,const cFont *font)const{
+        return font?(font->Width(text.c_str())*1600+width-1)/std::max(1,width):0;
+    }
+    void weatherCentered(int x,int y,int w,const std::string &text,const cFont *font,tColor color){
+        const int offset=std::max(0,(w-weatherTextWidth(text,font))/2);
+        printFit(x+offset,y,text,font,color,std::max(1,w-offset));
     }
     void drawWeatherRail(int y){
         const auto &w=nativeHome.weather();
@@ -8486,12 +8514,20 @@ private:
         const int gap=14, cw=(HL::railRight-homeLeft()-4*gap-12)/5;
         for(int i=0;i<w.days();++i){
             const auto &p=w.forecast.daily[i];const int x=homeLeft()+i*(cw+gap),top=y+HL::titleHeight;
-            homeCard(x,top,cw,HL::cardHeight,!nav.sideFocused&&nav.section==suiteosd::Navigation::kWeather&&nav.card[nav.section]==i);
-            printFit(x+14,top+22,suiteosd::WeatherTime(p.timeStamp,"%a %d.%m."),fontBody,kText,cw-28);
-            weatherGlyph(p,x+(cw-64)/2,top+65,4);
-            printFit(x+14,top+149,suiteosd::WeatherDegrees(p.maxTemperature)+" / "+suiteosd::WeatherDegrees(p.minTemperature),fontLarge,kText,cw-28);
-            printFit(x+14,top+195,p.summary,fontSmall,kMuted,cw-28);
-            printFit(x+14,top+235,"Regen "+suiteosd::WeatherMetric(p.precipitationProbability*100,"%"),fontSmall,kMuted,cw-28);
+            const bool focus=!nav.sideFocused&&nav.section==suiteosd::Navigation::kWeather&&nav.card[nav.section]==i;
+            cinemaPanel(x,top,cw,HL::cardHeight,HL::radius,focus?suiteosd::CinemaStyle::Focus:suiteosd::CinemaStyle::Poster);
+            printFit(x+17,top+15,suiteosd::WeatherTime(p.timeStamp,"%a %d.%m."),fontBody,kText,cw-34);
+            weatherGlyph(p,x+(cw-112)/2,top+53,112,suiteosd::WeatherArtSlot::Rail);
+            const auto hi=suiteosd::WeatherDegrees(p.maxTemperature),lo=" / "+suiteosd::WeatherDegrees(p.minTemperature);
+            const int hiW=weatherTextWidth(hi,fontTitle),loW=weatherTextWidth(lo,fontLarge);
+            const int tx=x+std::max(12,(cw-hiW-loW)/2);
+            printFit(tx,top+171,hi,fontTitle,kText,cw-24);
+            printFit(tx+hiW,top+187,lo,fontLarge,0xFFA9D7F2u,std::max(1,x+cw-12-tx-hiW));
+            weatherCentered(x+12,top+235,cw-24,p.summary,fontBody,kText);
+            const auto rain=suiteosd::WeatherMetric(p.precipitationProbability*100,"%");
+            const int rx=x+(cw-23-8-weatherTextWidth(rain,fontBody))/2;
+            weatherGlyph(suiteosd::WeatherIcon::Drop,rx,top+276,23,suiteosd::WeatherArtSlot::Drop);
+            printFit(rx+31,top+275,rain,fontBody,0xFFB8DCF5u,cw-24);
         }
     }
     void drawWeatherDetails(){
@@ -8502,7 +8538,7 @@ private:
         if(w.stale||w.config.refreshPending)printFit(48,150,"Letzter verfügbarer Stand",fontSmall,kMuted,1400);
         if(w.forecast.hasCurrent){
             const auto &p=w.forecast.current;
-            weatherGlyph(p,60,205,5);
+            weatherGlyph(p,48,184,104,suiteosd::WeatherArtSlot::DetailHero);
             printFit(170,190,suiteosd::WeatherDegrees(p.temperature)+" · "+p.summary,fontTitle,kText,1300);
             printFit(170,250,"Gefühlt "+suiteosd::WeatherDegrees(p.apparentTemperature)+(w.forecast.currentIsForecast?" · Vorhersage":"")+" · "+suiteosd::WeatherTime(p.timeStamp,"%d.%m. %H:%M"),fontBody,kMuted,1300);
             printFit(48,322,"Wind "+suiteosd::WeatherMetric(p.windSpeed,"km/h")+"   ·   Luftfeuchte "+suiteosd::WeatherMetric(p.humidity*100,"%")+"   ·   Druck "+suiteosd::WeatherMetric(p.pressure,"hPa")+"   ·   Sicht "+suiteosd::WeatherMetric(p.visibility,"km"),fontBody,kText,1490);
@@ -8512,17 +8548,17 @@ private:
         const int count=int(w.forecast.hourly.size()),first=std::min(weatherHourPage*8,std::max(0,count-1));
         for(int i=0;i<8&&first+i<count;++i){
             const auto &p=w.forecast.hourly[first+i];const int x=48+i*188;
-            homeCard(x,465,174,150,false);
+            cinemaPanel(x,465,174,150,14,suiteosd::CinemaStyle::Poster,true);
             printFit(x+9,475,suiteosd::WeatherTime(p.timeStamp,"%a %H:%M"),fontSmall,kText,156);
-            weatherGlyph(p,x+62,507,3);
+            weatherGlyph(p,x+60,506,54,suiteosd::WeatherArtSlot::DetailSmall);
             printFit(x+9,565,suiteosd::WeatherDegrees(p.temperature),fontBody,kText,156);
         }
         printFit(48,646,"5-Tage-Vorhersage",fontLarge,kText,1450);
         for(int i=0;i<w.days();++i){
             const auto &p=w.forecast.daily[i];const int x=48+i*300;
-            homeCard(x,688,282,133,false);
+            cinemaPanel(x,688,282,133,14,suiteosd::CinemaStyle::Poster,true);
             printFit(x+10,699,suiteosd::WeatherTime(p.timeStamp,"%a %d.%m."),fontSmall,kText,260);
-            weatherGlyph(p,x+10,737,3);
+            weatherGlyph(p,x+10,735,54,suiteosd::WeatherArtSlot::DetailSmall);
             printFit(x+70,746,suiteosd::WeatherDegrees(p.maxTemperature)+" / "+suiteosd::WeatherDegrees(p.minTemperature),fontBody,kText,200);
         }
         printFit(48,851,"Links / Rechts: Stunden wechseln · Zurück: Home",fontSmall,kMuted,1400);
@@ -8840,9 +8876,9 @@ private:
         const auto &weather=nativeHome.weather();
         if(nav.weatherSidebar){
             const bool focus=nav.sideIndex==suiteosd::Navigation::kWeatherItem;
-            if(focus)homeCard(10,83,right-20,55,true);
+            if(focus)cinemaPanel(10,83,right-20,55,12,suiteosd::CinemaStyle::Sidebar);
             if(weather.forecast.hasCurrent){
-                weatherGlyph(weather.forecast.current,22,91,2);
+                weatherGlyph(weather.forecast.current,22,91,30,focus?suiteosd::WeatherArtSlot::SidebarFocus:suiteosd::WeatherArtSlot::Sidebar);
                 printFit(57,88,suiteosd::WeatherDegrees(weather.forecast.current.temperature),fontSmall,kText,right-58);
             }
             if(nav.ExpandedSidebar())printFit(57,111,weather.config.city.empty()?"Wetter":weather.config.city,fontCinemaMeta,kMuted,right-64);

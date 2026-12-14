@@ -3,6 +3,7 @@
 #include "../artwork_decode.h"
 #include "../genre_home_artwork.h"
 #include "../cinematic_home.h"
+#include "../weather_artwork.h"
 #include "../home_layout.h"
 #include "../screenshot.h"
 
@@ -500,6 +501,28 @@ int main()
     fputs("not an SVG", f);
     fclose(f);
     assert(!suiteosd::LoadArtwork(svgPath, 20, 20).valid());
+    // Original local weather vectors, rendered through the actual native SVG decoder.
+    using suiteosd::WeatherIcon;using suiteosd::WeatherArtSlot;
+    std::set<std::vector<uint32_t>> distinct;
+    for(int i=0;i<int(WeatherIcon::Count);++i){
+        auto icon=suiteosd::RenderLocalSvg(suiteosd::WeatherSvg(WeatherIcon(i)),112,112);
+        assert(icon.valid()&&icon.width==112&&icon.height==112);
+        assert(std::any_of(icon.argb.begin(),icon.argb.end(),[](auto p){return (p>>24)==0;}));
+        assert(std::any_of(icon.argb.begin(),icon.argb.end(),[](auto p){return (p>>24)>0&&(p>>24)<255;}));
+        assert(std::any_of(icon.argb.begin(),icon.argb.end(),[](auto p){return (p>>24)==255;}));
+        assert(distinct.insert(icon.argb).second);
+    }
+    auto icons=suiteosd::PrepareWeatherArtwork(1920,1080);
+    assert(icons.matches(1920,1080)&&!icons.matches(3840,2160));
+    const auto &sun=icons.get(WeatherArtSlot::Rail,WeatherIcon::Sun);
+    assert(sun.valid()&&sun.width==134);
+    assert(sun.argb.front()==suiteosd::webCard);
+    assert(std::any_of(sun.argb.begin(),sun.argb.end(),[](uint32_t p){return ((p>>16)&255)>220&&((p>>8)&255)>130&&(p&255)<100;}));
+    assert(std::all_of(sun.argb.begin(),sun.argb.end(),[](uint32_t p){return p>>24==255;}));
+    const auto &drop=icons.get(WeatherArtSlot::Drop,WeatherIcon::Drop);
+    assert(drop.valid()&&drop.argb.front()==suiteosd::webCard);
+    assert(icons.bytes()<4U*1024U*1024U);
+    assert(!suiteosd::RenderLocalSvg("not an SVG",32,32).valid());
     // The production device screenshot uses exact P6 pixels, including
     // whitespace-valued first pixels and a configured directory with spaces.
     const std::string header="P6\n# fixture\n2 1\n255\n";

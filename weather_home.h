@@ -99,28 +99,18 @@ inline std::string WeatherTime(std::time_t value,const char *format){
     std::tm t{};char text[64]{};
     return value>0&&localtime_r(&value,&t)&&std::strftime(text,sizeof(text),format,&t)?text:"–";
 }
-enum class WeatherIcon { Sun, Moon, Cloud, Partly, Rain, Snow, Storm, Fog };
+enum class WeatherIcon { Sun, Moon, Cloud, Partly, PartlyNight, Rain, Snow, Storm, Fog, Wind, Sleet, Drop, Count };
 inline WeatherIcon WeatherGlyph(const std::string &id){
     if(id=="clear-day"||id=="01d")return WeatherIcon::Sun;
     if(id=="clear-night"||id=="01n")return WeatherIcon::Moon;
+    if(id=="partly-cloudy-night"||id=="02n")return WeatherIcon::PartlyNight;
     if(id.find("partly")!=std::string::npos||id.rfind("02",0)==0)return WeatherIcon::Partly;
     if(id.find("thunder")!=std::string::npos||id.rfind("11",0)==0)return WeatherIcon::Storm;
-    if(id.find("snow")!=std::string::npos||id.find("sleet")!=std::string::npos||id.rfind("13",0)==0)return WeatherIcon::Snow;
-    if(id.find("rain")!=std::string::npos||id.rfind("09",0)==0||id.rfind("10",0)==0)return WeatherIcon::Rain;
+    if(id.find("sleet")!=std::string::npos)return WeatherIcon::Sleet;
+    if(id.find("snow")!=std::string::npos||id.rfind("13",0)==0)return WeatherIcon::Snow;
+    if(id.find("rain")!=std::string::npos||id.find("drizzle")!=std::string::npos||id.rfind("09",0)==0||id.rfind("10",0)==0)return WeatherIcon::Rain;
     if(id.find("fog")!=std::string::npos||id.rfind("50",0)==0)return WeatherIcon::Fog;
+    if(id=="wind")return WeatherIcon::Wind;
     return WeatherIcon::Cloud;
-}
-// Scalable native rectangle glyph, no font emoji or external artwork dependency.
-template<class Rect> void DrawWeatherGlyph(WeatherIcon icon,Rect rect){
-    auto box=[&](int x,int y,int w,int h,bool accent=false){rect(x,y,w,h,accent);};
-    auto sun=[&](int x,int y){box(x+4,y,2,2,true);box(x+4,y+8,2,2,true);box(x,y+4,2,2,true);box(x+8,y+4,2,2,true);box(x+3,y+3,4,4,true);};
-    auto cloud=[&](int x,int y){box(x+3,y,6,3);box(x+1,y+3,13,4);box(x+3,y+7,10,2);};
-    if(icon==WeatherIcon::Sun){sun(3,3);return;}
-    if(icon==WeatherIcon::Moon){box(5,2,3,12,true);box(8,10,5,4,true);return;}
-    if(icon==WeatherIcon::Partly){sun(1,0);cloud(1,6);return;}
-    cloud(0,2);
-    if(icon==WeatherIcon::Rain||icon==WeatherIcon::Storm){box(3,12,2,3,true);box(8,12,2,3,true);box(12,12,2,3,true);}
-    if(icon==WeatherIcon::Snow){box(4,12,2,2);box(10,14,2,2);}
-    if(icon==WeatherIcon::Fog){box(2,12,12,1);box(4,15,12,1);}
 }
 }
