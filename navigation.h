@@ -14,9 +14,10 @@ enum class Activation { None, Close, Hero, ChannelNow, ChannelNext, Recording, M
 
 struct Navigation {
     static constexpr int kHomeVisibleCards = HomeLayout::columns;
-    static constexpr int kSections = 18; // existing rows, native music, native photo discovery
+    static constexpr int kSections = 19; // existing rows, native music, native photo discovery
     static constexpr int kContinue = 3, kNew = 4, kRecommendation=5, kMovies=6, kSeries=7, kGenres = 8, kFolders = 9, kRandomFolder = 10, kRecent = 11;
     static constexpr int kMusicAlbums=12, kMusicGenres=13, kMusicFavorites=14, kMusicPlaylists=15, kMusicHistory=16, kPhotos=17;
+    static constexpr int kWeather=18, kWeatherItem=13;
     static constexpr int kSidebarItems = 13;
     static constexpr int kClassicMenuItem = 12;
     static constexpr int kSearchItem = 11;
@@ -24,6 +25,8 @@ struct Navigation {
     static constexpr int kSettingsItem = 9;
     static constexpr int kPicturesItem = 8;
     static constexpr int kSidebarStep = 50; // all thirteen entries fit in both 900-unit layouts
+    bool weatherRail=false,weatherSidebar=false;
+    int Sections() const {return weatherRail?kSections:kWeather;}
     bool sideFocused = false;
     bool sideExpanded = false;
     bool ExpandedSidebar() const { return sideFocused&&sideExpanded; }
@@ -61,9 +64,9 @@ struct Navigation {
         }
         if (sideFocused) {
             if (key == Direction::Up)
-                sideIndex = std::max(0, sideIndex - 1);
+                sideIndex = sideIndex==kWeatherItem?kWeatherItem:sideIndex==0&&weatherSidebar?kWeatherItem:std::max(0, sideIndex - 1);
             else if (key == Direction::Down)
-                sideIndex = std::min(kSidebarItems - 1, sideIndex + 1);
+                sideIndex = sideIndex==kWeatherItem?0:std::min(kSidebarItems - 1, sideIndex + 1);
             else if (key == Direction::Left)
                 sideExpanded = true;
             else if (key == Direction::Right) {
@@ -76,7 +79,7 @@ struct Navigation {
                 default: return Activation::Module; // VDR menus or installed plugins
                 }
                 KeepVisible(visibleCards, sectionCount);
-                firstVisibleSection = HomeLayout::firstRow(section,kSections,firstVisibleSection);
+                firstVisibleSection = HomeLayout::firstRow(section,Sections(),firstVisibleSection);
             }
             return Activation::None;
         }
@@ -99,7 +102,7 @@ struct Navigation {
         } else if (key == Direction::Up) {
             section = std::max(0, section - 1);
         } else if (key == Direction::Down) {
-            section = std::min(kSections - 1, section + 1);
+            section = std::min(Sections() - 1, section + 1);
         } else if (key == Direction::Select) {
             switch (section) {
             case 0: return Activation::Hero;
@@ -111,7 +114,7 @@ struct Navigation {
         }
         KeepVisible(visibleCards, sectionCount);
         // All rows including the Live-TV hero share one scrollable viewport.
-        firstVisibleSection = HomeLayout::firstRow(section,kSections,firstVisibleSection);
+        firstVisibleSection = HomeLayout::firstRow(section,Sections(),firstVisibleSection);
         return Activation::None;
     }
 };

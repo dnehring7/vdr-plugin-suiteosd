@@ -722,3 +722,8 @@ GetScraperVideo dispatches, not all VDR/TVScraper service calls. No API,
 thread ownership, authorization or persistent-cache change. Queue policy
 regression assertions added to the existing artwork test; build, CI,
 physical TV and package acceptance remain NOT_VERIFIED.
+
+
+### WEATHER.5 – local native weather
+
+Optional forecast service from weatherforecast 0.3.2 (config projection only if supported). Native Home worker copies bounded current/hourly/daily data; only while Home is open, at most once per minute, no provider HTTP or UI-thread service call. Existing Home cache retains the last valid snapshot on transient failure. The optional weather row follows all existing media rows; sidebar entry is above Home, not a renumbering of existing items. OK/Info open native details, Left/Right page hourly data, Back restores Home. Separate VDR setup preferences for sidebar and rail; key remains in provider and Suite Web settings. No Core login or remote VDR requirement. Full build, visual/TV acceptance and measured latency NOT_VERIFIED at source implementation.

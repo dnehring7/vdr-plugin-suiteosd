@@ -5,6 +5,7 @@
  * This is not a cSkin replacement or an embedded HTML/video player.
  */
 #include "navigation.h"
+#include "weather_home.h"
 #include "music_home_native.h"
 #include "photo_home_native.h"
 #include "zapcache_selection.h"
@@ -97,6 +98,7 @@ constexpr tColor kLine = suiteosd::webLine;
 int gLivePreviewEnabled = 1;
 // Persisted through suiteosd.PhotoView: 0 = grid, 1 = carousel.
 int gPhotoViewMode = 1;
+int gWeatherSidebar=1,gWeatherRail=1;
 char gCoreUrl[256] = "http://127.0.0.1:18080";
 char gDeviceName[129] = "VDR Suite OSD";
 std::mutex screenshotConfigMutex;
@@ -1095,6 +1097,10 @@ class NativeHomeCache {
         NativeFocusPreview preview;
         bool missing=false;
     };
+    suiteosd::WeatherHome weather_;
+    suiteosd::DispatchFuture<suiteosd::WeatherHome> weatherJob;
+    Clock::time_point nextWeather{};
+    unsigned long weatherRevision_=0;
     std::deque<Work> pending;
     suiteosd::DispatchFuture<Result> job;
     std::vector<std::function<bool()>> retiredReads;
@@ -1490,7 +1496,7 @@ public:
         if(w==width&&h==height)return;
         reset();width=w;height=h;
     }
-    void opened(){menu=true;if(publicPrime.valid())publicPrimeRequested=true;publicPrimeCancel.store(true);dirty.clear();evicted.clear();}
+    void opened(){menu=true;nextWeather={};if(publicPrime.valid())publicPrimeRequested=true;publicPrimeCancel.store(true);dirty.clear();evicted.clear();}
     void closed(){menu=false;dirty.clear();evicted.clear();inFlightVisible=false;suiteosd::CloseNativeHomeWork(pending);}
     bool graphicsReady()const{return graphicsReady_;}
     unsigned long graphicsRevision()const{return graphicsRevision_;}
@@ -1499,6 +1505,9 @@ public:
             std::any_of(pending.begin(),pending.end(),[](const Work &w){return w.visible;});
     }
     void cancelPending(){++generation;pending.clear();nativePrimeRequested=true;}
+    const suiteosd::WeatherHome &weather()const{return weather_;}
+    unsigned long weatherRevision()const{return weatherRevision_;}
+    bool weatherPending()const{return weatherJob.valid();}
     unsigned long snapshotRevision()const{return snapshotRevision_;}
     const Snapshot *snapshot()const{return hasPreparedSnapshot?&preparedSnapshot:nullptr;}
     unsigned long recordingRevision()const{return recordingRevision_;}
@@ -1636,6 +1645,22 @@ public:
     }
     void tick(){
         if(stopped)return;
+        if(weatherJob.valid()&&weatherJob.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+            suiteosd::WeatherHome value;
+            try{value=weatherJob.get();}catch(const std::exception &){}
+            if(suiteosd::AcceptWeather(weather_,std::move(value)))++weatherRevision_;
+        }
+        // Native provider has no event service. Read only its bounded cached
+        // snapshot while Home is open; never invoke it on the VDR UI thread.
+        if(menu&&(gWeatherSidebar||gWeatherRail)&&!weatherJob.valid()&&Clock::now()>=nextWeather){
+            nextWeather=Clock::now()+std::chrono::minutes(1);
+            try{weatherJob=suiteosd::dispatchAsync("weather_snapshot",[]{
+                auto *owner=cPluginManager::GetPlugin("weatherforecast");
+                return suiteosd::ReadWeatherHome([owner](const char *id,void *data){
+                    return owner&&owner->Service(id,data);
+                });
+            });}catch(const std::exception &){}
+        }
         processReplayEvents();
         for(auto &entry:replayHistories)entry.second->begin();
         finishedReplayHistories.erase(std::remove_if(finishedReplayHistories.begin(),finishedReplayHistories.end(),
@@ -1694,6 +1719,7 @@ public:
         if(publicPrime.valid())publicPrime.wait();
         if(backgroundJob.valid())backgroundJob.wait();
         if(snapshotJob.valid())snapshotJob.wait();
+        if(weatherJob.valid())weatherJob.wait();
         retiredReads.clear(); // joining outstanding cancelled reads is safe at plugin shutdown
     }
 };
@@ -1719,6 +1745,17 @@ private:
     cFont *fontBody = nullptr;
     cFont *fontSmall = nullptr;
     suiteosd::Navigation nav;
+    unsigned long seenWeatherRevision=0;
+    bool weatherDetails=false;
+    int weatherHourPage=0;
+    void syncWeatherNavigation(){
+        const auto &w=nativeHome.weather();
+        nav.weatherRail=gWeatherRail&&w.visible()&&w.days()>0;
+        nav.weatherSidebar=gWeatherSidebar&&w.visible();
+        if(!nav.weatherSidebar&&nav.sideIndex==suiteosd::Navigation::kWeatherItem)nav.sideIndex=0;
+        nav.section=std::min(nav.section,nav.Sections()-1);
+        nav.firstVisibleSection=HL::firstRow(nav.section,nav.Sections(),nav.firstVisibleSection);
+    }
     suiteosd::Timeline timeline;
     suiteosd::ZapSelection zapSelection;
     suiteosd::HeroZap heroZap;
@@ -2207,6 +2244,7 @@ private:
         case 0: return int(data.now.size());
         case 1: return int(data.now.size());
         case 2: return int(data.next.size());
+        case suiteosd::Navigation::kWeather:return nativeHome.weather().days();
         case suiteosd::Navigation::kNew:
             if(homeRails.find(section)==homeRails.end()||!homeRails.at(section).status.ok)
                 return int(data.recordings.size());
@@ -2267,7 +2305,7 @@ private:
             !(device->Replaying()&&!device->Transferring())&&
             !searchActive&&!photosActive&&!settingsActive&&!recordingsActive&&!timelineActive&&
             !recordingDetails&&!homeProgrammeDetails&&!detailGalleryActive&&!hierarchyEditActive&&
-            !metadataEditActive&&!genreEditActive&&homeHeroVisible();
+            !metadataEditActive&&!genreEditActive&&!weatherDetails&&homeHeroVisible();
     }
     bool heroZapActive() const {return heroVideoVisible()&&!nav.sideFocused&&nav.section==0;}
     std::uint64_t heroFrameState() const {
@@ -7475,7 +7513,7 @@ private:
         if(profileChanged){rail.loading=false;rail.requestId=0;}
     }
     void loadHomeRail(int section,bool force=false) {
-        if(section<3||section>=suiteosd::Navigation::kSections)return;
+        if(section<3||section>=suiteosd::Navigation::kWeather)return;
         auto &rail=homeRails[section];
         if(rail.loading||(rail.attempted&&!force))return;
         std::string key;
@@ -7565,7 +7603,7 @@ private:
         if(!homeCollections.empty()||homeReadJob.valid()||!homeReadQueue.empty())return;
         const int first=nav.firstVisibleSection;
         for(int section:{first+HL::rows,first+HL::rows+1,first-1}){
-            if(section<3||section>=suiteosd::Navigation::kSections)continue;
+            if(section<3||section>=suiteosd::Navigation::kWeather)continue;
             loadHomeRail(section);
             if(homeReadJob.valid()||!homeReadQueue.empty())break;
         }
@@ -8436,6 +8474,59 @@ private:
         traceRailDrawing=nullptr;
         f.composedNs=suiteosd::monotonicNs();
     }
+    void weatherGlyph(const cServiceWeatherPointV1 &p,int x,int y,int scale){
+        suiteosd::DrawWeatherGlyph(suiteosd::WeatherGlyph(p.icon),[&](int a,int b,int w,int h,bool accent){
+            fill(x+a*scale,y+b*scale,x+(a+w)*scale-1,y+(b+h)*scale-1,accent?0xFFF4CB70u:kText);
+        });
+    }
+    void drawWeatherRail(int y){
+        const auto &w=nativeHome.weather();
+        cinematicHeading(y,"Wettervorhersage"+(w.config.city.empty()?std::string{}:" · "+w.config.city));
+        if(w.stale||w.config.refreshPending)printFit(homeLeft()+750,y+4,"Letzter verfügbarer Stand",fontCinemaMeta,kMuted,480);
+        const int gap=14, cw=(HL::railRight-homeLeft()-4*gap-12)/5;
+        for(int i=0;i<w.days();++i){
+            const auto &p=w.forecast.daily[i];const int x=homeLeft()+i*(cw+gap),top=y+HL::titleHeight;
+            homeCard(x,top,cw,HL::cardHeight,!nav.sideFocused&&nav.section==suiteosd::Navigation::kWeather&&nav.card[nav.section]==i);
+            printFit(x+14,top+22,suiteosd::WeatherTime(p.timeStamp,"%a %d.%m."),fontBody,kText,cw-28);
+            weatherGlyph(p,x+(cw-64)/2,top+65,4);
+            printFit(x+14,top+149,suiteosd::WeatherDegrees(p.maxTemperature)+" / "+suiteosd::WeatherDegrees(p.minTemperature),fontLarge,kText,cw-28);
+            printFit(x+14,top+195,p.summary,fontSmall,kMuted,cw-28);
+            printFit(x+14,top+235,"Regen "+suiteosd::WeatherMetric(p.precipitationProbability*100,"%"),fontSmall,kMuted,cw-28);
+        }
+    }
+    void drawWeatherDetails(){
+        restoreLivePreview();
+        fill(0,0,1599,899,kBackground);drawHeader();
+        const auto &w=nativeHome.weather();
+        printFit(48,88,"Wetter"+(w.config.city.empty()?std::string{}:" · "+w.config.city),fontTitle,kText,1400);
+        if(w.stale||w.config.refreshPending)printFit(48,150,"Letzter verfügbarer Stand",fontSmall,kMuted,1400);
+        if(w.forecast.hasCurrent){
+            const auto &p=w.forecast.current;
+            weatherGlyph(p,60,205,5);
+            printFit(170,190,suiteosd::WeatherDegrees(p.temperature)+" · "+p.summary,fontTitle,kText,1300);
+            printFit(170,250,"Gefühlt "+suiteosd::WeatherDegrees(p.apparentTemperature)+(w.forecast.currentIsForecast?" · Vorhersage":"")+" · "+suiteosd::WeatherTime(p.timeStamp,"%d.%m. %H:%M"),fontBody,kMuted,1300);
+            printFit(48,322,"Wind "+suiteosd::WeatherMetric(p.windSpeed,"km/h")+"   ·   Luftfeuchte "+suiteosd::WeatherMetric(p.humidity*100,"%")+"   ·   Druck "+suiteosd::WeatherMetric(p.pressure,"hPa")+"   ·   Sicht "+suiteosd::WeatherMetric(p.visibility,"km"),fontBody,kText,1490);
+            printFit(48,362,"Sonnenaufgang "+suiteosd::WeatherTime(p.sunrise,"%H:%M")+"   ·   Sonnenuntergang "+suiteosd::WeatherTime(p.sunset,"%H:%M"),fontBody,kMuted,1490);
+        }
+        printFit(48,420,"Nächste 48 Stunden",fontLarge,kText,1450);
+        const int count=int(w.forecast.hourly.size()),first=std::min(weatherHourPage*8,std::max(0,count-1));
+        for(int i=0;i<8&&first+i<count;++i){
+            const auto &p=w.forecast.hourly[first+i];const int x=48+i*188;
+            homeCard(x,465,174,150,false);
+            printFit(x+9,475,suiteosd::WeatherTime(p.timeStamp,"%a %H:%M"),fontSmall,kText,156);
+            weatherGlyph(p,x+62,507,3);
+            printFit(x+9,565,suiteosd::WeatherDegrees(p.temperature),fontBody,kText,156);
+        }
+        printFit(48,646,"5-Tage-Vorhersage",fontLarge,kText,1450);
+        for(int i=0;i<w.days();++i){
+            const auto &p=w.forecast.daily[i];const int x=48+i*300;
+            homeCard(x,688,282,133,false);
+            printFit(x+10,699,suiteosd::WeatherTime(p.timeStamp,"%a %d.%m."),fontSmall,kText,260);
+            weatherGlyph(p,x+10,737,3);
+            printFit(x+70,746,suiteosd::WeatherDegrees(p.maxTemperature)+" / "+suiteosd::WeatherDegrees(p.minTemperature),fontBody,kText,200);
+        }
+        printFit(48,851,"Links / Rechts: Stunden wechseln · Zurück: Home",fontSmall,kMuted,1400);
+    }
     void drawHomeRailContent(int section,int y) {
         if(section==0){
             drawHomeHero(y);
@@ -8448,6 +8539,7 @@ private:
         }
         if(section==1){drawPrograms(1,y,"Was läuft jetzt",data.now);return;}
         if(section==2){drawPrograms(2,y,"Was läuft als nächstes",data.next);return;}
+        if(section==suiteosd::Navigation::kWeather){drawWeatherRail(y);return;}
         auto it=homeRails.find(section);
         if(section==suiteosd::Navigation::kNew&&(it==homeRails.end()||!it->second.status.ok)){
             const bool allowRead=it!=homeRails.end()&&suiteosd::AllowNativeFallbackCardRead(
@@ -8745,8 +8837,18 @@ private:
         // Reuse the expanded background for sidebar patches in icon mode.
         // The narrow solid band needs no third full-resolution raster.
         fill(0,71,right-1,899,suiteosd::webSurface);
+        const auto &weather=nativeHome.weather();
+        if(nav.weatherSidebar){
+            const bool focus=nav.sideIndex==suiteosd::Navigation::kWeatherItem;
+            if(focus)homeCard(10,83,right-20,55,true);
+            if(weather.forecast.hasCurrent){
+                weatherGlyph(weather.forecast.current,22,91,2);
+                printFit(57,88,suiteosd::WeatherDegrees(weather.forecast.current.temperature),fontSmall,kText,right-58);
+            }
+            if(nav.ExpandedSidebar())printFit(57,111,weather.config.city.empty()?"Wetter":weather.config.city,fontCinemaMeta,kMuted,right-64);
+        }
         for(int i=0;i<int(kSidebar.size());++i){
-            const int y=112+i*suiteosd::Navigation::kSidebarStep;
+            const int y=112+(nav.weatherSidebar?50:0)+i*suiteosd::Navigation::kSidebarStep;
             const bool selected=nav.sideFocused&&nav.sideIndex==i;
             const bool active=selected||(!nav.sideFocused&&i==0);
             const suiteosd::CinemaPatch *frame=nullptr;
@@ -8928,6 +9030,7 @@ private:
         destroyHomeAnimation(); // mode transitions never retain a temporary strip
         suiteosd::PerfStage render("draw_begin","draw_end");
         ++fullDraws;
+        if(weatherDetails){drawWeatherDetails();flushHomeOsd();return;}
         if(detailGalleryActive){
             restoreLivePreview();drawDetailGallery();flushHomeOsd();return;
         }
@@ -8947,7 +9050,7 @@ private:
             return;
         }
         const bool home = !photosActive && !settingsActive && !recordingsActive && !timelineActive;
-        if(home)nav.firstVisibleSection=HL::firstRow(nav.section,suiteosd::Navigation::kSections,nav.firstVisibleSection);
+        if(home)nav.firstVisibleSection=HL::firstRow(nav.section,nav.Sections(),nav.firstVisibleSection);
         if (!firstHomeDraw&&((home && homeHeroVisible() && !recordingDetails && !homeProgrammeDetails) ||
             (recordingsActive && !browserDetails && !browserDeleteConfirm)))
             startLivePreview(home);
@@ -8980,7 +9083,7 @@ private:
             if(!recordingDetails)drawHomeSidePanel();
             drawRecordingDetails();scheduleVisibleHomePoster();flushHomeOsd();return;
         }
-        nav.firstVisibleSection=HL::firstRow(nav.section,suiteosd::Navigation::kSections,nav.firstVisibleSection);
+        nav.firstVisibleSection=HL::firstRow(nav.section,nav.Sections(),nav.firstVisibleSection);
         const int first=nav.firstVisibleSection;
         requestVisibleNativeProgrammeArtwork(false);
         loadVisibleHomeRails();
@@ -9034,13 +9137,16 @@ private:
             }
             break;
         }
-        case suiteosd::Activation::HomeCard:return activateHomeRail();
+        case suiteosd::Activation::HomeCard:
+            if(nav.section==suiteosd::Navigation::kWeather){weatherDetails=true;weatherHourPage=0;return osContinue;}
+            return activateHomeRail();
         case suiteosd::Activation::Module: {
             // VDR handles direct-menu keys in its main loop and creates
             // its own cMenuMain submenus. Returning osSchedule/osTimers
             // from a plain cOsdObject would NOT open them.
             eKeys nativeKey = kNone;
             switch (nav.sideIndex) {
+            case suiteosd::Navigation::kWeatherItem:weatherDetails=true;weatherHourPage=0;return osContinue;
             case 1: return osEnd;       // Live-TV: return to current broadcast
             case 2: openTimeline(); break; // Native VDR schedule, Suite Web timeline design
             case 3: openRecordingBrowser(); return osContinue; // Native Suite recording grid
@@ -9103,7 +9209,7 @@ public:
         if(!osd)return false;
         const bool dashboard=!searchActive&&!photosActive&&!settingsActive&&!recordingsActive&&!timelineActive&&!recordingDetails&&!homeProgrammeDetails;
         const bool recordingDetail=recordingDetails||browserDetails||(searchActive&&searchNav.page==suiteosd::SearchPage::Recording);
-        const bool pending=(timelineActive&&!timelineDetails&&!timelineGroupPicker&&timelineRefreshJob.valid())||detailGalleryJob.valid()||hierarchyEditJob.valid()||metadataEditJob.valid()||genreEditJob.valid()||(dashboard&&(cardJob.valid()||nativeHome.visibleWorkPending()||homeReadJob.valid()||homeSeriesJob.valid()||seriesRepairJob.valid()||historyPlayJob.valid()||!homePosterJobs.empty()||(initialPreviewPending&&gLivePreviewEnabled&&homeHeroVisible())))||
+        const bool pending=nativeHome.weatherPending()||(timelineActive&&!timelineDetails&&!timelineGroupPicker&&timelineRefreshJob.valid())||detailGalleryJob.valid()||hierarchyEditJob.valid()||metadataEditJob.valid()||genreEditJob.valid()||(dashboard&&(cardJob.valid()||nativeHome.visibleWorkPending()||homeReadJob.valid()||homeSeriesJob.valid()||seriesRepairJob.valid()||historyPlayJob.valid()||!homePosterJobs.empty()||(initialPreviewPending&&gLivePreviewEnabled&&homeHeroVisible())))||
             ((dashboard||searchActive)&&searchJob.valid())||
             (searchActive&&(searchPublicArtJob.valid()||searchPublicPortraitJob.valid()||searchThumbJob.valid()))||
             (recordingDetail&&(detailJob.valid()||detailArtworkJob.valid()||portraitJob.valid()))||
@@ -9209,6 +9315,7 @@ public:
         fontCinemaMeta = cFont::CreateFont("Sans",std::max(11,Y(16)));
         const auto fontsDone=PerfClock::now();suiteosd::homeTrace("fonts_end");
         nav.section=0;
+        syncWeatherNavigation();seenWeatherRevision=nativeHome.weatherRevision();
         seenRecordingRevision=nativeHome.recordingRevision();
         seenHomeProfileRevision=gProfileRevision.load();
         seenProgressRevision=nativeHome.progressRevision();
@@ -9233,6 +9340,16 @@ public:
     eOSState ProcessKey(eKeys key) override
     {
         const eKeys base = static_cast<eKeys>(key & ~k_Repeat);
+        const bool weatherChanged=seenWeatherRevision!=nativeHome.weatherRevision();
+        if(weatherChanged){seenWeatherRevision=nativeHome.weatherRevision();syncWeatherNavigation();}
+        if(weatherDetails){
+            if(base==kBack||base==kInfo){weatherDetails=false;draw();}
+            else if(base==kLeft||base==kRight){
+                weatherHourPage=std::clamp(weatherHourPage+(base==kRight?1:-1),0,
+                    std::max(0,(int(nativeHome.weather().forecast.hourly.size())-1)/8));draw();
+            }else if(weatherChanged)draw();
+            return osContinue;
+        }
         const auto keyReceived=PerfClock::now();
         if(historyPlayJob.valid()&&base!=kNone&&!(key&k_Release)){
             if(base==kOk)return osContinue;
@@ -9262,7 +9379,7 @@ public:
             if(!homeAnimation.strip&&heroZap.pending())dispatchHeroZap();
             refreshHeroFrame();
         }
-        if(base==kNone&&!homeAnimation.strip&&osd&&gLivePreviewEnabled&&!searchActive&&!photosActive&&!settingsActive&&!timelineActive){
+        if(base==kNone&&!weatherDetails&&!homeAnimation.strip&&osd&&gLivePreviewEnabled&&!searchActive&&!photosActive&&!settingsActive&&!timelineActive){
             const bool home=!recordingsActive;
             const bool wantsPreview=home?(homeHeroVisible()&&!recordingDetails&&!homeProgrammeDetails):
                 (!browserDetails&&!browserDeleteConfirm);
@@ -9554,6 +9671,7 @@ public:
             draw();return osContinue;
         }
         if(base==kNone){
+            if(weatherChanged&&osd&&homeDashboard&&(nav.sideFocused||nav.section>=suiteosd::Navigation::kPhotos)){draw();return osContinue;}
             if(homeChanged&&osd&&!homeDashboard){draw();return osContinue;}
             if(osd&&homeCollections.empty()){
                 if(seenNativeRevision!=nativeHome.snapshotRevision()){
@@ -9654,7 +9772,7 @@ public:
         // Use the destination section's actual item count, not the old row's.
         int target = nav.section;
         if (!nav.sideFocused && direction == suiteosd::Direction::Down)
-            target = std::min(suiteosd::Navigation::kSections-1, target + 1);
+            target = std::min(nav.Sections()-1, target + 1);
         if (!nav.sideFocused && direction == suiteosd::Direction::Up)
             target = std::max(0, target - 1);
         if (nav.sideFocused && direction == suiteosd::Direction::Select &&
@@ -9722,6 +9840,7 @@ class cMenuSuiteOsdSetup final : public cMenuSetupPage {
 private:
     int livePreview;
     int photoView;
+    int weatherSidebar,weatherRail;
     char coreUrl[256] = {};
     char deviceName[129] = {};
     char screenshotDir[512] = {};
@@ -9889,6 +10008,8 @@ protected:
         SetupStore("LivePreview", gLivePreviewEnabled);
         gPhotoViewMode = photoView;
         SetupStore("PhotoView", gPhotoViewMode);
+        gWeatherSidebar=weatherSidebar;gWeatherRail=weatherRail;
+        SetupStore("WeatherSidebar",gWeatherSidebar);SetupStore("WeatherRail",gWeatherRail);
         if(std::strcmp(gCoreUrl,coreUrl)!=0){
             std::snprintf(gCoreUrl, sizeof(gCoreUrl), "%s", coreUrl);
             ++gProfileRevision;
@@ -9901,7 +10022,7 @@ protected:
     }
 public:
     cMenuSuiteOsdSetup(void)
-        : livePreview(gLivePreviewEnabled), photoView(gPhotoViewMode)
+        : livePreview(gLivePreviewEnabled), photoView(gPhotoViewMode),weatherSidebar(gWeatherSidebar),weatherRail(gWeatherRail)
     {
         std::snprintf(coreUrl, sizeof(coreUrl), "%s", gCoreUrl);
         std::snprintf(deviceName, sizeof(deviceName), "%s", gDeviceName);
@@ -9911,6 +10032,8 @@ public:
         static const char * const views[] = {"Raster", "Karussell"};
         Add(new cMenuEditStraItem("Bildergalerie - Anzeigeart",
                                   &photoView, 2, views));
+        Add(new cMenuEditBoolItem("Wetter im Home-Menü", &weatherSidebar));
+        Add(new cMenuEditBoolItem("Wettervorhersage auf Home", &weatherRail));
         Add(new cMenuEditStrItem("VDR-Suite Core URL", coreUrl, sizeof(coreUrl)));
         Add(new cMenuEditStrItem("Gerätename", deviceName, sizeof(deviceName)));
         Add(new cMenuEditStrItem("Screenshot-Verzeichnis",screenshotDir,sizeof(screenshotDir)));
@@ -10062,6 +10185,8 @@ public:
     bool SetupParse(const char *Name, const char *Value) override
     {
         if(std::strcmp(Name,"ScreenshotDir")==0){setScreenshotDirectory(Value);return true;}
+        if(std::strcmp(Name,"WeatherSidebar")==0){gWeatherSidebar=std::atoi(Value)!=0;return true;}
+        if(std::strcmp(Name,"WeatherRail")==0){gWeatherRail=std::atoi(Value)!=0;return true;}
         if (std::strcmp(Name, "LivePreview") == 0) {
             gLivePreviewEnabled = std::atoi(Value) != 0 ? 1 : 0;
             return true;

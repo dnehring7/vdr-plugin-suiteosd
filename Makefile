@@ -109,6 +109,9 @@ check-music-home:
 	rm -f music-home-test
 
 check-navigation:
+	$(CXX) -std=c++17 -Wall -Wextra -pedantic -o weather-home-test tests/weather_home_test.cpp
+	./weather-home-test
+	rm -f weather-home-test
 	$(CXX) -std=c++17 -Wall -Wextra -pedantic -o navigation-test tests/navigation_test.cpp
 	./navigation-test
 	rm -f navigation-test
