@@ -969,9 +969,15 @@ def measure(mode):
             assert zap_selected()==0
             open_home()
             print("NATIVE_ZAPCACHE PASS real native channel readback, OSD/scale lifetime, EPG selection, absent service and unavailable tuner; simulated provider",flush=True)
-        for _ in range(3): key("Down")
+        # Down to EPG next starts the first vertical animation. A third
+        # immediate Down intentionally cancels that strip, so measure the
+        # settled transition before proceeding to Continue.
+        start=cursor()
+        key("Down")
+        key("Down")
         stage("home_rows_begin",start)
         stage("home_rows_end",start)
+        key("Down")
         until("six public poster completions",lambda t:len({i for i,s,_ in t if s=="poster_submit"}&
                   {i for i,s,_ in t if s=="take"})>=6,60)
         for k in ("Right","Right","Left"): key(k)
