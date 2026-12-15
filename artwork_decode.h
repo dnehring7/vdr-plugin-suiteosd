@@ -120,6 +120,8 @@ inline Artwork CoverHomePoster(Artwork source,int w,int h,int radius,
 // Supports PNG/JPEG/SVG, preserves aspect ratio, no network or shell invocations.
 Artwork LoadArtwork(const std::string &path, int maxWidth, int maxHeight);
 Artwork LoadArtworkBytes(const std::string &bytes,int maxWidth,int maxHeight);
+// Bounded SVG bytes from embedded local vector artwork; no base URL.
+Artwork RenderLocalSvg(const std::string &bytes,int maxWidth,int maxHeight);
 
 } // namespace suiteosd
 

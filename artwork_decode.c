@@ -136,21 +136,14 @@ bool DecodePng(const std::string *path,const std::string *memory,RawImage &resul
 
 // Logos are rendered directly at the bounded display size. A memory-backed
 // handle has no base URL, so external local files are not resolved.
-Artwork LoadSvg(const std::string &path, int maxWidth, int maxHeight)
+Artwork RenderSvg(const unsigned char *bytes,size_t size,int maxWidth,int maxHeight)
 {
-    constexpr size_t kMaxSvgBytes = 2U * 1024U * 1024U;
-    struct FileCloser {
-        void operator()(FILE *p) const noexcept { std::fclose(p); }
-    };
-    std::unique_ptr<FILE, FileCloser> file(fopen(path.c_str(), "rb"));
-    if (!file) return {};
-    std::vector<unsigned char> bytes(kMaxSvgBytes + 1);
-    const size_t size = fread(bytes.data(), 1, bytes.size(), file.get());
-    if (size == 0 || size > kMaxSvgBytes || ferror(file.get())) return {};
+    if(!bytes||size==0||size>2U*1024U*1024U||maxWidth<1||maxHeight<1||
+       maxWidth>kMaxThumbnailSide||maxHeight>kMaxThumbnailSide)return {};
     GError *error = nullptr;
     auto releaseHandle = [](RsvgHandle *p) { if (p) g_object_unref(p); };
     std::unique_ptr<RsvgHandle, decltype(releaseHandle)> handle(
-        rsvg_handle_new_from_data(bytes.data(), size, &error), releaseHandle);
+        rsvg_handle_new_from_data(bytes, size, &error), releaseHandle);
     if (error) g_error_free(error);
     if (!handle) return {};
 
@@ -207,6 +200,20 @@ Artwork LoadSvg(const std::string &path, int maxWidth, int maxHeight)
     return result;
 }
 
+Artwork LoadSvg(const std::string &path, int maxWidth, int maxHeight)
+{
+    constexpr size_t kMaxSvgBytes = 2U * 1024U * 1024U;
+    struct FileCloser {
+        void operator()(FILE *p) const noexcept { std::fclose(p); }
+    };
+    std::unique_ptr<FILE, FileCloser> file(fopen(path.c_str(), "rb"));
+    if (!file) return {};
+    std::vector<unsigned char> bytes(kMaxSvgBytes + 1);
+    const size_t size = fread(bytes.data(), 1, bytes.size(), file.get());
+    if (size == 0 || size > kMaxSvgBytes || ferror(file.get())) return {};
+    return RenderSvg(bytes.data(),size,maxWidth,maxHeight);
+}
+
 Artwork ScaleToFit(const RawImage &source, int maxWidth, int maxHeight)
 {
     Artwork result;
@@ -231,6 +238,12 @@ Artwork ScaleToFit(const RawImage &source, int maxWidth, int maxHeight)
     return result;
 }
 } // namespace
+
+Artwork RenderLocalSvg(const std::string &bytes,int maxWidth,int maxHeight)
+{
+    DecodePerf perf;
+    return RenderSvg(reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),maxWidth,maxHeight);
+}
 
 Artwork LoadArtwork(const std::string &path, int maxWidth, int maxHeight)
 {

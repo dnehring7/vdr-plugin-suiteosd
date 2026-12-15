@@ -722,3 +722,20 @@ GetScraperVideo dispatches, not all VDR/TVScraper service calls. No API,
 thread ownership, authorization or persistent-cache change. Queue policy
 regression assertions added to the existing artwork test; build, CI,
 physical TV and package acceptance remain NOT_VERIFIED.
+
+
+### WEATHER.5 – local native weather
+
+Optional forecast service from weatherforecast 0.3.2 (config projection only if supported). Native Home worker copies bounded current/hourly/daily data; only while Home is open, at most once per minute, no provider HTTP or UI-thread service call. Existing Home cache retains the last valid snapshot on transient failure. The optional weather row follows all existing media rows; sidebar entry is above Home, not a renumbering of existing items. OK/Info open native details, Left/Right page hourly data, Back restores Home. Separate VDR setup preferences for sidebar and rail; key remains in provider and Suite Web settings. No Core login or remote VDR requirement. Full build, visual/TV acceptance and measured latency NOT_VERIFIED at source implementation.
+
+### WEATHER.5 visual refinement (14.12.2026)
+
+Real TV photo from installed 0.9.69~dev confirms five-day native weather rail and actual forecast data; maintainer rejected the block glyphs and approved the new rounded-card mockup with gradient cloud/rain and bright sunny icon. Implement original embedded SVG vectors (sun, moon, partly cloudy day/night, clouds, rain, snow, sleet, storm, fog, wind and drop) via the already-linked native SVG decoder. Prepare bounded opaque ARGB variants once per OSD geometry in the existing weather snapshot worker; no file/HTTP/decode on draw or focus. Reuse existing rounded frame cache; preserve actual provider icon mapping, five cards, navigation and real values. Separate emphasized maximum/minimum and blue rain probability. Native artwork and mapping regression coverage added. Physical TV visual/latency acceptance for 0.9.70~dev remains NOT_VERIFIED; mockup is design reference, not a screenshot of this build.
+
+### WEATHER.5 / WEATHER.7 — acceptance evidence (15.12.2026)
+
+- Product candidate [5b7df95](https://github.com/hotzenplotz5/vdr-plugin-suiteosd/commit/5b7df958a81cd19efae6ccacf4a13061be83217c), package 0.9.70~dev. [CI #478](https://github.com/hotzenplotz5/vdr-plugin-suiteosd/actions/runs/49395729679): all 14 jobs SUCCESS, including artwork, navigation, VDR 2.8.3 and 2.8.4 compilation and Resolute package load (API 14 in both actual job logs). Screenshot diagnostic reports 32 captures each at 720p, 1080p and 2160p; not a dedicated weather visual test.
+- REAL-YAVDR INSTALL: operator log 14.12.2026 22:32 shows installed 0.9.70~dev, VDR and Suite daemon active, suiteosd and weatherforecast started, current skin suiteosd. The transient lcars selection before plugin startup is followed by actual suiteosd selection. Maintainer's visual feedback after installation: “Sehr viel besser”. REAL-TV weather rail appearance accepted as an improvement; not proof of every detail-page, sidebar, remote or settings action.
+- Native Home A/B diagnostic is non-gating and not fully PASS: 720p fast scenario fails waiting for initial_home_resolved during check_epg_schedule in tests/native-home-timing.py. Same assertion is present before the icon redesign in [CI #476](https://github.com/hotzenplotz5/vdr-plugin-suiteosd/actions/runs/49276783971), also #477. Do not attribute it to the new icons or claim the general performance acceptance is complete.
+- Comparable fast D-pad diagnostic p95 (old #476 / new #478, not physical TV): 720p 6.679/7.365 ms (24 samples each), 1080p 18.020/17.888 ms (18 each), 2160p 73.770/74.249 ms (18 each). These are general Home samples, not weather-active benchmarks; limited variation is not evidence of equivalent weather performance. Weather-specific cold/warm, actual provider read counts, simultaneous rails and real-TV latency remain NOT_VERIFIED. No new runtime or CI gate.
+- No rebuild/reinstall for this documentation-only record. Main is not merged by this update; product candidate remains the installed and tested SHA.
